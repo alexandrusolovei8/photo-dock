@@ -92,9 +92,14 @@ export class LibraryStore {
       const takenAt = resolveTakenAt(await readExifDate(tempPath), meta.createdAt, this.now());
       const folder = folderFor(takenAt.date);
       await mkdir(join(this.root, ...folder.split('/')), { recursive: true });
-      const relativePath = await this.freeName(folder, sanitizeFileName(meta.fileName));
+      // Picking a free name and moving the file must not interleave with another upload,
+      // or two files called IMG_0001.jpg could both pick the same name.
+      const relativePath = await this.exclusive(async () => {
+        const name = await this.freeName(folder, sanitizeFileName(meta.fileName));
+        await rename(tempPath, this.absolute(name));
+        return name;
+      });
       const finalPath = this.absolute(relativePath);
-      await rename(tempPath, finalPath);
 
       // Read the stored copy back: this is the check that allows deleting from the phone.
       const stored = await hashFile(finalPath);
@@ -205,6 +210,14 @@ export class LibraryStore {
   }
 
   /** `IMG_1.jpg`, then `IMG_1 (1).jpg`, `IMG_1 (2).jpg`… inside the folder. */
+  private naming: Promise<unknown> = Promise.resolve();
+
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.naming.then(task, task);
+    this.naming = run.catch(() => undefined);
+    return run;
+  }
+
   private async freeName(folder: string, fileName: string): Promise<string> {
     const { name, ext } = parse(fileName);
     for (let i = 0; ; i++) {

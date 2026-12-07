@@ -25,7 +25,7 @@ describe('runImport', () => {
     const report = await runImport(items, deps, { batchSize: 2 });
     expect(report.sent).toBe(4);
     expect(deps.upload).toHaveBeenCalledTimes(4);
-    expect([...report.onComputer.keys()]).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect([...report.onComputer.keys()].sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(report.bytesOnComputer).toBe(50);
     expect(computer.size).toBe(5);
   });
@@ -82,6 +82,35 @@ describe('runImport', () => {
     const report = await runImport(items, deps, { signal: controller.signal });
     expect(report.cancelled).toBe(true);
     expect(report.sent).toBe(1);
+  });
+
+  it('uploads several files at once, but never more than the limit', async () => {
+    let running = 0;
+    let peak = 0;
+    const { deps } = fakeDeps({
+      upload: vi.fn(async () => {
+        running++;
+        peak = Math.max(peak, running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running--;
+        return 'stored' as const;
+      }),
+    });
+    const report = await runImport(items, deps, { concurrency: 3 });
+    expect(report.sent).toBe(5);
+    expect(peak).toBe(3);
+  });
+
+  it('sends a photo that appears twice in the gallery only once', async () => {
+    const twins: GalleryItem[] = [
+      { id: 'x1', fileName: 'x.jpg' },
+      { id: 'x2', fileName: 'x copy.jpg' },
+    ];
+    const { deps } = fakeDeps({ hash: vi.fn(async () => ({ sha256: shaOf('x'), size: 7 })) });
+    const report = await runImport(twins, deps);
+    expect(deps.upload).toHaveBeenCalledTimes(1);
+    expect(report.onComputer.size).toBe(2);
+    expect(report.bytesOnComputer).toBe(14);
   });
 
   it('reports progress up to the total', async () => {

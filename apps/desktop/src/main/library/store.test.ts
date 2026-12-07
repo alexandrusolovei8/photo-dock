@@ -73,6 +73,16 @@ describe('LibraryStore.ingest', () => {
     expect(result.relativePath).toBe('2024/07/evil.jpg');
   });
 
+  it('gives different photos with the same name different files when they arrive at once', async () => {
+    const photos = Array.from({ length: 6 }, (_, i) => Buffer.from(`photo number ${i}`));
+    const results = await Promise.all(photos.map((p) => upload(p, 'IMG_0001.jpg')));
+    expect(results.every((r) => r.status === 'stored')).toBe(true);
+    expect(new Set(results.map((r) => r.relativePath)).size).toBe(6);
+    for (const [i, r] of results.entries()) {
+      expect(readFileSync(join(root, 'library', r.relativePath))).toEqual(photos[i]);
+    }
+  });
+
   it('handles two identical uploads at the same time', async () => {
     const data = Buffer.from('race');
     const results = await Promise.all([upload(data, 'a.jpg'), upload(data, 'b.jpg')]);
