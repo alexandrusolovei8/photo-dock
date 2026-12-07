@@ -65,6 +65,12 @@ describe('suggestEvents', () => {
     expect(trip!.title).toMatch(/^Spain, 12\s*–\s*14 Jul 2024$/);
   });
 
+  it('names an event after where most photos were taken, even if their average is at sea', () => {
+    const coast = (lat: number) => (lat > 39 ? 'Spain' : null); // pretend the average lands in the sea
+    const items = [...burst(4, T0, { latitude: 40, longitude: 0 }), ...burst(2, T0 + 2 * H, { latitude: 37, longitude: 0 })];
+    expect(suggestEvents(items, { placeOf: coast })[0]!.place).toBe('Spain');
+  });
+
   it('keeps days at home as separate events', () => {
     const items = [...burst(6, T0, MADRID), ...burst(6, T0 + 24 * H, MADRID)];
     expect(suggestEvents(items, { placeOf })).toHaveLength(2);

@@ -76,6 +76,21 @@ export function dateRangeLabel(start: number, end: number, locale?: string): str
   return format.formatRange(new Date(start), new Date(end));
 }
 
+/**
+ * The place where most of the photos were taken. Voting per photo (instead of naming the
+ * average position) keeps a trip along a coast from landing in the sea.
+ */
+function mostCommonPlace(items: LibraryItem[], placeOf: (latitude: number, longitude: number) => string | null): string | null {
+  const votes = new Map<string, number>();
+  for (const item of items.filter(located)) {
+    const place = placeOf(item.latitude, item.longitude);
+    if (place) votes.set(place, (votes.get(place) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  for (const [place, count] of votes) if (best === null || count > votes.get(best)!) best = place;
+  return best;
+}
+
 export function suggestEvents(items: LibraryItem[], options: EventOptions = {}): SuggestedEvent[] {
   const { placeOf, minPhotos = 5, gapHours = 6, locale } = options;
   const sorted = [...items].sort((a, b) => a.takenAt - b.takenAt);
@@ -118,7 +133,7 @@ export function suggestEvents(items: LibraryItem[], options: EventOptions = {}):
       const start = group[0]!.takenAt;
       const end = group.at(-1)!.takenAt;
       const center = centerOf(group);
-      const place = center && placeOf ? placeOf(center.latitude, center.longitude) : null;
+      const place = placeOf ? mostCommonPlace(group, placeOf) : null;
       const range = dateRangeLabel(start, end, locale);
       return { key: group[0]!.sha256, items: group, start, end, center, place, title: place ? `${place}, ${range}` : range };
     })
