@@ -32,6 +32,17 @@ Gallery → Selection + hash → Queue ──HTTP (local network)──▶ Local
 Photos are stored in `Pictures/PhotoDock` and the index (SQLite) in the app's data folder, never in
 this repository.
 
+## Features
+
+- **Import over Wi‑Fi** with QR pairing, resumable, skipping what the computer already has.
+- **Safe free-up:** the phone deletes only what the computer has just re-read and confirmed.
+- **Library by month** with thumbnails (the OS thumbnailer on Windows and macOS, so HEIC and videos work
+  where the system has the codecs) and a full-screen viewer.
+- **Similar photos:** a 128-bit difference hash finds re-saved copies anywhere and bursts taken minutes
+  apart; extra copies go to the system trash, never deleted outright.
+- **Offline map:** photos with GPS appear as bubbles on a Natural Earth world map drawn locally, so
+  your locations never leave your computer.
+
 ## Structure
 
 ```
@@ -99,7 +110,7 @@ the QR code in the desktop window. The phone should show “Connected to …” 
 - [x] **Phase 0 · Foundations:** monorepo, QR pairing, CI.
 - [ ] **Phase 1 · MVP:** resumable import, `Year/Month` library, SQLite, thumbnails, exact duplicates,
       verification and safe deletion.
-- [ ] **Phase 2 · Better organization:** near-duplicates, map by place, events and albums.
+- [ ] **Phase 2 · Better organization:** ~~near-duplicates~~, ~~map by place~~, events and albums.
 - [ ] **Phase 3 · Showcase:** installers, E2E tests, metrics and a demo video.
 - [ ] **Phase 4 · Extras:** USB import for Android, local AI search, backup to an external drive.
 

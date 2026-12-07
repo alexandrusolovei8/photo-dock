@@ -43,7 +43,7 @@ export function LibraryGrid({ items }: { items: LibraryItem[] }) {
   );
 }
 
-function Viewer({ item, onClose }: { item: LibraryItem; onClose: () => void }) {
+export function Viewer({ item, onClose }: { item: LibraryItem; onClose: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);

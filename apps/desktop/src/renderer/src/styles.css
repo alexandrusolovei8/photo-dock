@@ -107,3 +107,25 @@ button:hover { background: #333a4d; }
 .tile.kept { outline: 3px solid #7ee2a8; outline-offset: -3px; }
 .tile.discarded img { opacity: 0.45; }
 button.danger { background: #c2453a; border-color: #c2453a; }
+
+.zoom { display: flex; gap: 6px; }
+.map {
+  width: 100%;
+  height: auto;
+  max-height: 68vh;
+  border-radius: 12px;
+  border: 1px solid #262b36;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.map:active { cursor: grabbing; }
+.map .sea { fill: #0d1726; }
+.map .land { fill: #1f2a37; stroke: #34445a; stroke-width: 0.6; }
+.bubble { cursor: pointer; }
+.bubble-ring { fill: #fff; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6)); }
+.bubble:hover .bubble-ring { fill: #4f7cff; }
+.bubble-count { fill: #4f7cff; }
+.bubble-text { fill: #fff; font-weight: 600; pointer-events: none; }
+.place { margin-top: 20px; }
+.place h2 button { margin-left: 8px; font-size: 13px; padding: 4px 10px; }
