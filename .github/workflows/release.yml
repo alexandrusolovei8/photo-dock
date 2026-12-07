@@ -1,7 +1,7 @@
 name: Installers
 
-# Builds the desktop installers. Run it by hand from the Actions tab, or push a tag like v0.1.0
-# to also publish them as a GitHub release.
+# Builds the desktop installers. Run it by hand from the Actions tab, or create a release with a
+# tag like v0.1.0 on GitHub: the installers are then attached to that release.
 on:
   workflow_dispatch:
   push:
@@ -40,8 +40,19 @@ jobs:
           name: PhotoDock-${{ runner.os }}
           path: ${{ matrix.files }}
           if-no-files-found: error
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+
+  release:
+    # One job attaches every installer, so parallel builds never create duplicate releases.
+    needs: build
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          files: ${{ matrix.files }}
-          draft: true
+          path: installers
+          merge-multiple: true
+      - run: ls -la installers
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: installers/*
+          fail_on_unmatched_files: false
