@@ -16,6 +16,7 @@ import {
   type UploadResponse,
   type VerifyResponse,
 } from '@photodock/shared';
+import { isLocalAddress } from './network';
 import { HashMismatchError, type IngestMeta, type IngestResult, type VerifyResult } from './library/store';
 
 /** Random URL-safe token (base64url, 32 bytes). */
@@ -75,8 +76,16 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   // Uploads arrive as a raw byte stream: hand it to the route untouched.
   server.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
 
-  // Every route except ping requires the pairing token.
+  // Only devices on the local network may talk to the app, even if the computer also has a
+  // public address. Then every route except ping requires the pairing token.
   server.addHook('onRequest', async (request, reply) => {
+    if (!isLocalAddress(request.ip)) {
+      return reply.code(403).send({
+        ok: false,
+        error: 'unauthorized',
+        message: 'PhotoDock only accepts connections from the local network.',
+      } satisfies ErrorResponse);
+    }
     if (request.url === API_ROUTES.ping) return;
     const auth = request.headers.authorization;
     const token = auth?.startsWith('Bearer ') ? auth.slice('Bearer '.length) : undefined;

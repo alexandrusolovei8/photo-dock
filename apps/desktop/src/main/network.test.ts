@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NetworkInterfaceInfo } from 'node:os';
-import { isPrivateIPv4, listLanAddresses } from './network';
+import { isLocalAddress, isPrivateIPv4, listLanAddresses } from './network';
 
 const v4 = (address: string, internal = false): NetworkInterfaceInfo => ({
   address,
@@ -35,5 +35,15 @@ describe('listLanAddresses', () => {
 
   it('returns an empty list without a local network', () => {
     expect(listLanAddresses({ lo: [v4('127.0.0.1', true)] })).toEqual([]);
+  });
+});
+
+describe('isLocalAddress', () => {
+  it.each(['127.0.0.1', '192.168.1.20', '::ffff:10.0.0.5', '::1', 'fd12:3456::1', 'fe80::1c2b:3cff:fe4d:1'])(
+    '%s is local',
+    (ip) => expect(isLocalAddress(ip)).toBe(true),
+  );
+  it.each(['8.8.8.8', '::ffff:8.8.8.8', '2001:4860:4860::8888', '172.32.0.1', ''])('%s is not local', (ip) => {
+    expect(isLocalAddress(ip)).toBe(false);
   });
 });

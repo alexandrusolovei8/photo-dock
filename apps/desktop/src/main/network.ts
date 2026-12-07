@@ -8,6 +8,16 @@ export function isPrivateIPv4(address: string): boolean {
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
+/**
+ * Is this address on the same local network (or this computer)? Accepts private IPv4,
+ * loopback, IPv4-mapped IPv6, and IPv6 unique-local (fc00::/7) and link-local (fe80::/10).
+ */
+export function isLocalAddress(address: string): boolean {
+  const ip = address.toLowerCase().replace(/^::ffff:/, '');
+  if (ip.includes('.')) return ip.startsWith('127.') || isPrivateIPv4(ip);
+  return ip === '::1' || /^f[cd][0-9a-f]{2}:/.test(ip) || /^fe[89ab][0-9a-f]:/.test(ip);
+}
+
 /** Typical names of virtual adapters the phone cannot reach. */
 const VIRTUAL_ADAPTER = /(vEthernet|VirtualBox|VMware|docker|br-|veth|utun|WSL|Hyper-V|tailscale|zerotier)/i;
 

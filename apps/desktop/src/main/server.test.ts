@@ -114,6 +114,30 @@ describe('pairing', () => {
   });
 });
 
+describe('network boundary', () => {
+  it.each(['8.8.8.8', '2001:4860:4860::8888'])('refuses requests from the internet (%s), even with the token', async (ip) => {
+    for (const [method, url] of [
+      ['GET', API_ROUTES.ping],
+      ['POST', API_ROUTES.hello],
+    ] as const) {
+      const res = await server.inject({ method, url, headers: auth, payload: hello, remoteAddress: ip });
+      expect(res.statusCode, `${method} ${url}`).toBe(403);
+    }
+    expect(onHello).not.toHaveBeenCalled();
+  });
+
+  it('accepts phones on the local network', async () => {
+    const res = await server.inject({
+      method: 'POST',
+      url: API_ROUTES.hello,
+      headers: auth,
+      payload: hello,
+      remoteAddress: '192.168.1.34',
+    });
+    expect(res.statusCode).toBe(200);
+  });
+});
+
 describe('transfer', () => {
   it('uploads a photo, then reports it as stored and verified', async () => {
     const data = Buffer.from('photo bytes');
