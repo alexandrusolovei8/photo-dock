@@ -11,6 +11,7 @@ import { LibraryStore } from './library/store';
 import { MetadataIndexer } from './library/indexer';
 import { fingerprintFile } from './fingerprint';
 import { handleMediaRequests, registerMediaScheme } from './media';
+import { isHashList, parseReviewPatch } from './ipc';
 import { listLanAddresses } from './network';
 import { buildServer, createToken, listenOnLan } from './server';
 
@@ -105,13 +106,20 @@ ipcMain.handle('library:summary', () => librarySummary());
 ipcMain.handle('library:list', () => library.list());
 ipcMain.handle('library:similar', () => library.similarGroups());
 ipcMain.handle('library:trash', async (_event, sha256s: unknown) => {
-  if (!Array.isArray(sha256s) || !sha256s.every((s) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s))) {
+  if (!isHashList(sha256s)) {
     throw new Error('Invalid list of photos.');
   }
   const removed = await library.moveToTrash(sha256s, (path) => shell.trashItem(path));
   await Promise.all(removed.map((sha) => rm(join(thumbsDir, `${sha}.jpg`), { force: true })));
   notifyLibraryChanged();
   return { trashed: removed.length };
+});
+ipcMain.handle('library:review', (_event, sha256s: unknown, patch: unknown) => {
+  if (!isHashList(sha256s)) throw new Error('Invalid list of photos.');
+  const review = parseReviewPatch(patch);
+  if (!review) throw new Error('Invalid review.');
+  library.setReview(sha256s, review);
+  notifyLibraryChanged();
 });
 ipcMain.handle('map:open', (_event, latitude: unknown, longitude: unknown) => {
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return;

@@ -146,3 +146,33 @@ describe('LibraryStore.similarGroups', () => {
     expect(new Set(store.similarGroups()[0])).toEqual(new Set([sha(a), sha(b)]));
   });
 });
+
+describe('LibraryStore review', () => {
+  it('starts unreviewed and records keep, discard and favorite independently', async () => {
+    const data = Buffer.from('to review');
+    await upload(data);
+    const item = () => store.list()[0]!;
+    expect(item()).toMatchObject({ decision: null, favorite: false });
+
+    store.setReview([sha(data)], { favorite: true });
+    expect(item()).toMatchObject({ decision: null, favorite: true });
+
+    store.setReview([sha(data)], { decision: 'discard' });
+    expect(item()).toMatchObject({ decision: 'discard', favorite: true });
+
+    store.setReview([sha(data)], { decision: null, favorite: false });
+    expect(item()).toMatchObject({ decision: null, favorite: false });
+  });
+
+  it('ignores photos that are not in the library', () => {
+    expect(store.setReview(['f'.repeat(64)], { decision: 'keep' })).toEqual([]);
+  });
+
+  it('forgets the review when the photo is trashed', async () => {
+    const data = Buffer.from('discarded');
+    await upload(data);
+    store.setReview([sha(data)], { decision: 'discard' });
+    await store.moveToTrash([sha(data)], async () => {});
+    expect(db.review(sha(data))).toEqual({ decision: null, favorite: false });
+  });
+});

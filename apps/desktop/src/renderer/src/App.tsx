@@ -3,6 +3,7 @@ import type { ConnectedDevice, LibraryItem, LibrarySummary, PairingInfo } from '
 import { formatBytes } from './format';
 import { LibraryGrid } from './LibraryGrid';
 import { MapView } from './map/MapView';
+import { ReviewView } from './ReviewView';
 import { SimilarView } from './SimilarView';
 
 const PLATFORM_LABEL: Record<ConnectedDevice['platform'], string> = {
@@ -18,7 +19,7 @@ export function App() {
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
   const [summary, setSummary] = useState<LibrarySummary | null>(null);
   const [items, setItems] = useState<LibraryItem[]>([]);
-  const [view, setView] = useState<'all' | 'map' | 'similar'>('all');
+  const [view, setView] = useState<'all' | 'review' | 'map' | 'similar'>('all');
   // Bumps whenever the library changes, so views can refresh.
   const [version, setVersion] = useState(0);
 
@@ -116,6 +117,9 @@ export function App() {
           <button type="button" aria-pressed={view === 'all'} onClick={() => setView('all')}>
             All photos <span className="muted">{items.length.toLocaleString()}</span>
           </button>
+          <button type="button" aria-pressed={view === 'review'} onClick={() => setView('review')}>
+            Review <span className="muted">{items.filter((i) => i.decision === null).length.toLocaleString()}</span>
+          </button>
           <button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}>
             Map
           </button>
@@ -124,6 +128,7 @@ export function App() {
           </button>
         </nav>
         {view === 'all' && <LibraryGrid items={items} />}
+        {view === 'review' && <ReviewView items={items} />}
         {view === 'map' && <MapView items={items} />}
         {view === 'similar' && <SimilarView items={items} version={version} />}
       </main>

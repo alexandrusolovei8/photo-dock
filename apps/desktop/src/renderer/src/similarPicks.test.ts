@@ -12,6 +12,8 @@ const item = (sha: string, size: number, takenAt = 0): LibraryItem => ({
   latitude: null,
   longitude: null,
   camera: null,
+  decision: null,
+  favorite: false,
 });
 
 describe('bestOf', () => {

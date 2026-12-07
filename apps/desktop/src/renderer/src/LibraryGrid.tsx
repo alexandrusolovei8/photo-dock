@@ -29,9 +29,19 @@ export function LibraryGrid({ items }: { items: LibraryItem[] }) {
           <ul className="grid">
             {group.items.map((item) => (
               <li key={item.sha256}>
-                <button type="button" className="tile" onClick={() => setOpen(item)} title={item.fileName}>
+                <button
+                  type="button"
+                  className={item.decision === 'discard' ? 'tile discarded' : 'tile'}
+                  onClick={() => setOpen(item)}
+                  title={item.fileName}
+                >
                   <img src={thumbUrl(item.sha256)} alt={item.fileName} loading="lazy" decoding="async" />
                   {item.kind === 'video' && <span className="badge">Video</span>}
+                  {item.favorite && (
+                    <span className="star" aria-label="Favorite">
+                      ★
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

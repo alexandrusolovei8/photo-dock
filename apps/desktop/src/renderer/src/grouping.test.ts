@@ -12,6 +12,8 @@ const item = (id: string, date: Date): LibraryItem => ({
   latitude: null,
   longitude: null,
   camera: null,
+  decision: null,
+  favorite: false,
 });
 
 describe('groupByMonth', () => {

@@ -40,7 +40,28 @@ const MIGRATIONS = [
      height    INTEGER,
      dhash     TEXT
    );`,
+  // Review: what the user decided about each photo. A discarded photo stays on disk
+  // until the user empties the discard pile, so every decision can be undone.
+  `CREATE TABLE asset_review (
+     sha256      TEXT PRIMARY KEY REFERENCES assets (sha256) ON DELETE CASCADE,
+     decision    TEXT CHECK (decision IN ('keep', 'discard')),
+     favorite    INTEGER NOT NULL DEFAULT 0,
+     reviewed_at INTEGER
+   );`,
 ];
+
+export type ReviewDecision = 'keep' | 'discard';
+
+export interface ReviewPatch {
+  /** `null` puts the photo back in the "to review" queue. */
+  decision?: ReviewDecision | null;
+  favorite?: boolean;
+}
+
+export interface AssetReview {
+  decision: ReviewDecision | null;
+  favorite: boolean;
+}
 
 /** Bump when metadata extraction improves, so existing photos are processed again. */
 export const METADATA_VERSION = 1;
@@ -55,7 +76,8 @@ export interface AssetMetadata {
   dhash: string | null;
 }
 
-export type AssetWithMetadata = AssetRow & Partial<AssetMetadata>;
+export type AssetWithMetadata = AssetRow &
+  Partial<AssetMetadata> & { decision: ReviewDecision | null; favorite: number | null };
 
 const COLUMNS = `sha256, relative_path AS relativePath, size, original_name AS originalName,
   taken_at AS takenAt, taken_at_source AS takenAtSource, source_device AS sourceDevice,
@@ -130,8 +152,11 @@ export class LibraryDatabase {
   list(): AssetWithMetadata[] {
     return this.db
       .prepare(
-        `SELECT ${PREFIXED_COLUMNS}, m.latitude, m.longitude, m.camera, m.width, m.height, m.dhash
-         FROM assets a LEFT JOIN asset_metadata m ON m.sha256 = a.sha256
+        `SELECT ${PREFIXED_COLUMNS}, m.latitude, m.longitude, m.camera, m.width, m.height, m.dhash,
+           r.decision, r.favorite
+         FROM assets a
+         LEFT JOIN asset_metadata m ON m.sha256 = a.sha256
+         LEFT JOIN asset_review r ON r.sha256 = a.sha256
          ORDER BY a.taken_at DESC, a.imported_at DESC`,
       )
       .all() as unknown as AssetWithMetadata[];
@@ -159,6 +184,41 @@ export class LibraryDatabase {
            height = excluded.height, dhash = excluded.dhash`,
       )
       .run(sha256, METADATA_VERSION, meta.latitude, meta.longitude, meta.camera, meta.width, meta.height, meta.dhash);
+  }
+
+  /**
+   * Records review decisions. Only the fields present in `patch` change.
+   * Returns the hashes that exist in the library (unknown ones are ignored).
+   */
+  setReview(sha256s: string[], patch: ReviewPatch, at: number): string[] {
+    const known = this.existing(sha256s);
+    const upsert = this.db.prepare(
+      `INSERT INTO asset_review (sha256, decision, favorite, reviewed_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (sha256) DO UPDATE SET
+         decision = CASE WHEN ? THEN excluded.decision ELSE decision END,
+         favorite = CASE WHEN ? THEN excluded.favorite ELSE favorite END,
+         reviewed_at = excluded.reviewed_at`,
+    );
+    const hasDecision = patch.decision !== undefined ? 1 : 0;
+    const hasFavorite = patch.favorite !== undefined ? 1 : 0;
+    this.db.exec('BEGIN');
+    try {
+      for (const sha of known) {
+        upsert.run(sha, patch.decision ?? null, patch.favorite ? 1 : 0, at, hasDecision, hasFavorite);
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+    return known;
+  }
+
+  review(sha256: string): AssetReview {
+    const row = this.db.prepare('SELECT decision, favorite FROM asset_review WHERE sha256 = ?').get(sha256) as
+      | { decision: ReviewDecision | null; favorite: number }
+      | undefined;
+    return { decision: row?.decision ?? null, favorite: row?.favorite === 1 };
   }
 
   /** Removes an asset from the index (its metadata goes with it). */

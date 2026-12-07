@@ -6,7 +6,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { sanitizeFileName } from '@photodock/shared';
 import type { LibraryItem } from '../../shared-types';
-import type { LibraryDatabase } from './database';
+import type { LibraryDatabase, ReviewPatch } from './database';
 import { folderFor, readExifDate, resolveTakenAt } from './dates';
 import { hashFile, HashingStream } from './hash';
 import { findSimilarGroups } from './similar';
@@ -170,7 +170,14 @@ export class LibraryStore {
       latitude: row.latitude ?? null,
       longitude: row.longitude ?? null,
       camera: row.camera ?? null,
+      decision: row.decision ?? null,
+      favorite: row.favorite === 1,
     }));
+  }
+
+  /** Records review decisions (keep, discard, favorite). */
+  setReview(sha256s: string[], patch: ReviewPatch): string[] {
+    return this.db.setReview(sha256s, patch, this.now().getTime());
   }
 
   /** Photos that look alike, as groups of hashes. */

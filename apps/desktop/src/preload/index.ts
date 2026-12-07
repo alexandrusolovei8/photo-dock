@@ -15,6 +15,9 @@ const api: PhotoDockApi = {
   listLibrary: () => ipcRenderer.invoke('library:list'),
   findSimilar: () => ipcRenderer.invoke('library:similar'),
   moveToTrash: (sha256s) => ipcRenderer.invoke('library:trash', sha256s),
+  setReview: async (sha256s, patch) => {
+    await ipcRenderer.invoke('library:review', sha256s, patch);
+  },
   openInMap: async (latitude, longitude) => {
     await ipcRenderer.invoke('map:open', latitude, longitude);
   },

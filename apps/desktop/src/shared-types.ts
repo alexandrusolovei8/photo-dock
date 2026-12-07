@@ -33,6 +33,14 @@ export interface LibraryItem {
   latitude: number | null;
   longitude: number | null;
   camera: string | null;
+  /** What the user decided in Review; `null` means not reviewed yet. */
+  decision: 'keep' | 'discard' | null;
+  favorite: boolean;
+}
+
+export interface ReviewPatch {
+  decision?: 'keep' | 'discard' | null;
+  favorite?: boolean;
 }
 
 export interface LibrarySummary {
@@ -51,6 +59,8 @@ export interface PhotoDockApi {
   findSimilar(): Promise<string[][]>;
   /** Moves files to the system trash and removes them from the library. */
   moveToTrash(sha256s: string[]): Promise<{ trashed: number }>;
+  /** Records review decisions; only the fields given change. */
+  setReview(sha256s: string[], patch: ReviewPatch): Promise<void>;
   openInMap(latitude: number, longitude: number): Promise<void>;
   onLibraryChanged(listener: (summary: LibrarySummary) => void): () => void;
   openLibraryFolder(): Promise<void>;
