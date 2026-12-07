@@ -13,6 +13,11 @@ const api: PhotoDockApi = {
   onDeviceHello: (listener) => subscribe<ConnectedDevice>('device:hello', listener),
   getLibrarySummary: () => ipcRenderer.invoke('library:summary'),
   listLibrary: () => ipcRenderer.invoke('library:list'),
+  findSimilar: () => ipcRenderer.invoke('library:similar'),
+  moveToTrash: (sha256s) => ipcRenderer.invoke('library:trash', sha256s),
+  openInMap: async (latitude, longitude) => {
+    await ipcRenderer.invoke('map:open', latitude, longitude);
+  },
   onLibraryChanged: (listener) => subscribe<LibrarySummary>('library:changed', listener),
   openLibraryFolder: async () => {
     await ipcRenderer.invoke('library:open');

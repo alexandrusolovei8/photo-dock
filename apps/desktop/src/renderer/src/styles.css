@@ -96,3 +96,14 @@ button:hover { background: #333a4d; }
 .viewer-body img,
 .viewer-body video { max-width: 92vw; max-height: 82vh; border-radius: 6px; }
 .viewer-close { position: fixed; top: 16px; right: 16px; font-size: 22px; line-height: 1; padding: 6px 12px; }
+
+.tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+.tabs button[aria-pressed='true'] { background: #4f7cff; border-color: #4f7cff; }
+.toolbar { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.toolbar p { margin: 0; }
+.notice { background: #1e2a22; border: 1px solid #2f5b3f; color: #b8f0cc; padding: 10px 12px; border-radius: 8px; }
+.similar-group { display: grid; gap: 10px; justify-items: start; padding: 14px; margin-bottom: 14px; border: 1px solid #262b36; border-radius: 12px; }
+.similar-group .grid { width: 100%; }
+.tile.kept { outline: 3px solid #7ee2a8; outline-offset: -3px; }
+.tile.discarded img { opacity: 0.45; }
+button.danger { background: #c2453a; border-color: #c2453a; }

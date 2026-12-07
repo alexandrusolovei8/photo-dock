@@ -9,6 +9,7 @@ import type { LibraryItem } from '../../shared-types';
 import type { LibraryDatabase } from './database';
 import { folderFor, readExifDate, resolveTakenAt } from './dates';
 import { hashFile, HashingStream } from './hash';
+import { findSimilarGroups } from './similar';
 
 export class HashMismatchError extends Error {
   constructor(
@@ -161,7 +162,36 @@ export class LibraryStore {
       takenAt: row.takenAt,
       size: row.size,
       kind: VIDEO_EXTENSIONS.test(row.relativePath) ? 'video' : 'photo',
+      latitude: row.latitude ?? null,
+      longitude: row.longitude ?? null,
+      camera: row.camera ?? null,
     }));
+  }
+
+  /** Photos that look alike, as groups of hashes. */
+  similarGroups(): string[][] {
+    const fingerprinted = this.db
+      .list()
+      .filter((row): row is typeof row & { dhash: string } => typeof row.dhash === 'string')
+      .map((row) => ({ sha256: row.sha256, dhash: row.dhash, takenAt: row.takenAt }));
+    return findSimilarGroups(fingerprinted);
+  }
+
+  /**
+   * Moves files to the system trash (recoverable) and removes them from the index.
+   * `trash` is injected so tests do not touch the real trash.
+   */
+  async moveToTrash(sha256s: string[], trash: (path: string) => Promise<void>): Promise<string[]> {
+    const removed: string[] = [];
+    for (const sha256 of sha256s) {
+      const row = this.db.get(sha256);
+      if (!row) continue;
+      const path = this.absolute(row.relativePath);
+      if (await exists(path)) await trash(path);
+      this.db.remove(sha256);
+      removed.push(sha256);
+    }
+    return removed;
   }
 
   /** Absolute path of a stored file, or undefined if it is not in the library. */

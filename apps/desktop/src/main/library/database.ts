@@ -29,11 +29,41 @@ const MIGRATIONS = [
      verified_at     INTEGER
    );
    CREATE INDEX assets_taken_at ON assets (taken_at);`,
+  // Phase 2: place, camera and a visual fingerprint for finding similar photos.
+  `CREATE TABLE asset_metadata (
+     sha256    TEXT PRIMARY KEY REFERENCES assets (sha256) ON DELETE CASCADE,
+     version   INTEGER NOT NULL,
+     latitude  REAL,
+     longitude REAL,
+     camera    TEXT,
+     width     INTEGER,
+     height    INTEGER,
+     dhash     TEXT
+   );`,
 ];
+
+/** Bump when metadata extraction improves, so existing photos are processed again. */
+export const METADATA_VERSION = 1;
+
+export interface AssetMetadata {
+  latitude: number | null;
+  longitude: number | null;
+  camera: string | null;
+  width: number | null;
+  height: number | null;
+  /** 16 hex characters; see `similar.ts`. */
+  dhash: string | null;
+}
+
+export type AssetWithMetadata = AssetRow & Partial<AssetMetadata>;
 
 const COLUMNS = `sha256, relative_path AS relativePath, size, original_name AS originalName,
   taken_at AS takenAt, taken_at_source AS takenAtSource, source_device AS sourceDevice,
   source_asset_id AS sourceAssetId, imported_at AS importedAt, verified_at AS verifiedAt`;
+
+const PREFIXED_COLUMNS = `a.sha256, a.relative_path AS relativePath, a.size, a.original_name AS originalName,
+  a.taken_at AS takenAt, a.taken_at_source AS takenAtSource, a.source_device AS sourceDevice,
+  a.source_asset_id AS sourceAssetId, a.imported_at AS importedAt, a.verified_at AS verifiedAt`;
 
 /**
  * The library index. Uses Node's built-in SQLite, so there is no native module
@@ -96,9 +126,44 @@ export class LibraryDatabase {
     return result.changes === 1;
   }
 
-  /** Every asset, newest capture first. */
-  list(): AssetRow[] {
-    return this.db.prepare(`SELECT ${COLUMNS} FROM assets ORDER BY taken_at DESC, imported_at DESC`).all() as unknown as AssetRow[];
+  /** Every asset with its metadata, newest capture first. */
+  list(): AssetWithMetadata[] {
+    return this.db
+      .prepare(
+        `SELECT ${PREFIXED_COLUMNS}, m.latitude, m.longitude, m.camera, m.width, m.height, m.dhash
+         FROM assets a LEFT JOIN asset_metadata m ON m.sha256 = a.sha256
+         ORDER BY a.taken_at DESC, a.imported_at DESC`,
+      )
+      .all() as unknown as AssetWithMetadata[];
+  }
+
+  /** Assets whose metadata is missing or was extracted by an older version. */
+  needingMetadata(limit: number): Pick<AssetRow, 'sha256' | 'relativePath'>[] {
+    return this.db
+      .prepare(
+        `SELECT a.sha256, a.relative_path AS relativePath FROM assets a
+         LEFT JOIN asset_metadata m ON m.sha256 = a.sha256
+         WHERE m.version IS NULL OR m.version < ?
+         ORDER BY a.imported_at DESC LIMIT ?`,
+      )
+      .all(METADATA_VERSION, limit) as unknown as Pick<AssetRow, 'sha256' | 'relativePath'>[];
+  }
+
+  saveMetadata(sha256: string, meta: AssetMetadata): void {
+    this.db
+      .prepare(
+        `INSERT INTO asset_metadata (sha256, version, latitude, longitude, camera, width, height, dhash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (sha256) DO UPDATE SET version = excluded.version, latitude = excluded.latitude,
+           longitude = excluded.longitude, camera = excluded.camera, width = excluded.width,
+           height = excluded.height, dhash = excluded.dhash`,
+      )
+      .run(sha256, METADATA_VERSION, meta.latitude, meta.longitude, meta.camera, meta.width, meta.height, meta.dhash);
+  }
+
+  /** Removes an asset from the index (its metadata goes with it). */
+  remove(sha256: string): void {
+    this.db.prepare('DELETE FROM assets WHERE sha256 = ?').run(sha256);
   }
 
   markVerified(sha256: string, at: number): void {

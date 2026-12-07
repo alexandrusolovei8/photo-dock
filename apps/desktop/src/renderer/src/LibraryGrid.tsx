@@ -60,7 +60,13 @@ function Viewer({ item, onClose }: { item: LibraryItem; onClose: () => void }) {
         )}
         <p className="muted small">
           {item.fileName} · {new Date(item.takenAt).toLocaleString()} · {formatBytes(item.size)}
+          {item.camera && <> · {item.camera}</>}
         </p>
+        {item.latitude !== null && item.longitude !== null && (
+          <button type="button" onClick={() => void window.photodock.openInMap(item.latitude!, item.longitude!)}>
+            Show on map
+          </button>
+        )}
       </div>
       <button type="button" className="viewer-close" onClick={onClose} aria-label="Close">
         ×

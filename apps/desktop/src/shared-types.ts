@@ -30,6 +30,9 @@ export interface LibraryItem {
   takenAt: number;
   size: number;
   kind: 'photo' | 'video';
+  latitude: number | null;
+  longitude: number | null;
+  camera: string | null;
 }
 
 export interface LibrarySummary {
@@ -44,6 +47,11 @@ export interface PhotoDockApi {
   onDeviceHello(listener: (device: ConnectedDevice) => void): () => void;
   getLibrarySummary(): Promise<LibrarySummary>;
   listLibrary(): Promise<LibraryItem[]>;
+  /** Groups of photos that look alike (hashes), newest group first. */
+  findSimilar(): Promise<string[][]>;
+  /** Moves files to the system trash and removes them from the library. */
+  moveToTrash(sha256s: string[]): Promise<{ trashed: number }>;
+  openInMap(latitude: number, longitude: number): Promise<void>;
   onLibraryChanged(listener: (summary: LibrarySummary) => void): () => void;
   openLibraryFolder(): Promise<void>;
 }

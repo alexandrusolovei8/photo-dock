@@ -107,3 +107,32 @@ describe('LibraryDatabase', () => {
     again.close();
   });
 });
+
+describe('LibraryStore.moveToTrash', () => {
+  it('trashes the file and forgets it, so it can be imported again later', async () => {
+    const data = Buffer.from('to trash');
+    await upload(data, 'old.jpg');
+    const trashed: string[] = [];
+    const removed = await store.moveToTrash([sha(data), 'f'.repeat(64)], async (path) => {
+      trashed.push(path);
+    });
+    expect(removed).toEqual([sha(data)]);
+    expect(trashed).toEqual([join(root, 'library', '2024', '07', 'old.jpg')]);
+    expect(db.get(sha(data))).toBeUndefined();
+  });
+});
+
+describe('LibraryStore.similarGroups', () => {
+  it('groups photos whose fingerprints are close', async () => {
+    const a = Buffer.from('a');
+    const b = Buffer.from('b');
+    const c = Buffer.from('c');
+    for (const [data, name] of [[a, 'a.jpg'], [b, 'b.jpg'], [c, 'c.jpg']] as const) await upload(data, name);
+    const meta = { latitude: null, longitude: null, camera: null, width: null, height: null };
+    db.saveMetadata(sha(a), { ...meta, dhash: '0'.repeat(32) });
+    db.saveMetadata(sha(b), { ...meta, dhash: '0'.repeat(31) + '1' });
+    db.saveMetadata(sha(c), { ...meta, dhash: 'f'.repeat(32) });
+    expect(store.similarGroups()).toHaveLength(1);
+    expect(new Set(store.similarGroups()[0])).toEqual(new Set([sha(a), sha(b)]));
+  });
+});

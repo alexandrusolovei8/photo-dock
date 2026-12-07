@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ConnectedDevice, LibraryItem, LibrarySummary, PairingInfo } from '../../shared-types';
 import { formatBytes } from './format';
 import { LibraryGrid } from './LibraryGrid';
+import { SimilarView } from './SimilarView';
 
 const PLATFORM_LABEL: Record<ConnectedDevice['platform'], string> = {
   android: 'Android',
@@ -16,6 +17,9 @@ export function App() {
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
   const [summary, setSummary] = useState<LibrarySummary | null>(null);
   const [items, setItems] = useState<LibraryItem[]>([]);
+  const [view, setView] = useState<'all' | 'similar'>('all');
+  // Bumps whenever the library changes, so views can refresh.
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     const api = window.photodock;
@@ -33,6 +37,7 @@ export function App() {
       timer ??= setTimeout(() => {
         timer = undefined;
         void api.listLibrary().then(setItems);
+        setVersion((v) => v + 1);
       }, 500);
     });
     const offHello = api.onDeviceHello((device) => {
@@ -106,7 +111,15 @@ export function App() {
       </aside>
 
       <main className="content">
-        <LibraryGrid items={items} />
+        <nav className="tabs" aria-label="Views">
+          <button type="button" aria-pressed={view === 'all'} onClick={() => setView('all')}>
+            All photos <span className="muted">{items.length.toLocaleString()}</span>
+          </button>
+          <button type="button" aria-pressed={view === 'similar'} onClick={() => setView('similar')}>
+            Similar photos
+          </button>
+        </nav>
+        {view === 'all' ? <LibraryGrid items={items} /> : <SimilarView items={items} version={version} />}
       </main>
     </div>
   );

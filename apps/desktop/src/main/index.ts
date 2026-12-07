@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import { mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import QRCode from 'qrcode';
@@ -7,6 +8,8 @@ import { DEFAULT_PORT, PROTOCOL_VERSION, encodePairingUrl } from '@photodock/sha
 import type { ConnectedDevice, LibrarySummary, PairingInfo } from '../shared-types';
 import { LibraryDatabase } from './library/database';
 import { LibraryStore } from './library/store';
+import { MetadataIndexer } from './library/indexer';
+import { fingerprintFile } from './fingerprint';
 import { handleMediaRequests, registerMediaScheme } from './media';
 import { listLanAddresses } from './network';
 import { buildServer, createToken, listenOnLan } from './server';
@@ -25,12 +28,20 @@ const database = new LibraryDatabase(join(app.getPath('userData'), 'library.db')
 const library = new LibraryStore(libraryRoot, database);
 
 const librarySummary = (): LibrarySummary => library.summary();
+const thumbsDir = join(app.getPath('userData'), 'thumbnails');
+const notifyLibraryChanged = () => mainWindow?.webContents.send('library:changed', librarySummary());
+
+// Reads place, camera and visual fingerprints in the background.
+const indexer = new MetadataIndexer(database, (sha256) => library.pathOf(sha256), fingerprintFile, notifyLibraryChanged);
 
 const server = buildServer({
   token,
   serverName,
   library,
-  onAssetStored: () => mainWindow?.webContents.send('library:changed', librarySummary()),
+  onAssetStored: () => {
+    notifyLibraryChanged();
+    void indexer.run();
+  },
   logger: !app.isPackaged,
   onHello: (hello, address) => {
     const device: ConnectedDevice = {
@@ -92,10 +103,26 @@ function createWindow(): void {
 ipcMain.handle('pairing:get', () => getPairing());
 ipcMain.handle('library:summary', () => librarySummary());
 ipcMain.handle('library:list', () => library.list());
+ipcMain.handle('library:similar', () => library.similarGroups());
+ipcMain.handle('library:trash', async (_event, sha256s: unknown) => {
+  if (!Array.isArray(sha256s) || !sha256s.every((s) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s))) {
+    throw new Error('Invalid list of photos.');
+  }
+  const removed = await library.moveToTrash(sha256s, (path) => shell.trashItem(path));
+  await Promise.all(removed.map((sha) => rm(join(thumbsDir, `${sha}.jpg`), { force: true })));
+  notifyLibraryChanged();
+  return { trashed: removed.length };
+});
+ipcMain.handle('map:open', (_event, latitude: unknown, longitude: unknown) => {
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return;
+  const url = `https://www.openstreetmap.org/?mlat=${latitude.toFixed(6)}&mlon=${longitude.toFixed(6)}#map=16/${latitude.toFixed(6)}/${longitude.toFixed(6)}`;
+  return shell.openExternal(url);
+});
 ipcMain.handle('library:open', () => shell.openPath(libraryRoot));
 
 void app.whenReady().then(() => {
-  handleMediaRequests((sha256) => library.pathOf(sha256), join(app.getPath('userData'), 'thumbnails'));
+  handleMediaRequests((sha256) => library.pathOf(sha256), thumbsDir);
+  void indexer.run();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

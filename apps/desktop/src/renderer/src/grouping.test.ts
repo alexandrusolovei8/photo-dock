@@ -9,6 +9,9 @@ const item = (id: string, date: Date): LibraryItem => ({
   takenAt: date.getTime(),
   size: 1,
   kind: 'photo',
+  latitude: null,
+  longitude: null,
+  camera: null,
 });
 
 describe('groupByMonth', () => {
