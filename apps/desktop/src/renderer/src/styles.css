@@ -169,3 +169,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .album-picker { flex-wrap: nowrap; }
 .album-picker input { width: 170px; }
 .album-picker select { max-width: 200px; }
+.toolbar:has(.detail-title) { flex-wrap: wrap; row-gap: 10px; }
+.detail-title { flex: 1 1 260px; white-space: nowrap; }
+.detail-title span { white-space: nowrap; }
+.toolbar:has(.detail-title) .actions { flex-wrap: nowrap; }

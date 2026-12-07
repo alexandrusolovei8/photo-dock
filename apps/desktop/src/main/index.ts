@@ -2,11 +2,12 @@ import { hostname } from 'node:os';
 import { mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import QRCode from 'qrcode';
 import { DEFAULT_PORT, PROTOCOL_VERSION, encodePairingUrl } from '@photodock/shared';
 import type { ConnectedDevice, LibrarySummary, PairingInfo } from '../shared-types';
 import { LibraryDatabase } from './library/database';
+import { exportAlbum } from './library/exporter';
 import { LibraryStore } from './library/store';
 import { MetadataIndexer } from './library/indexer';
 import { fingerprintFile } from './fingerprint';
@@ -147,6 +148,27 @@ ipcMain.handle('albums:delete', (_event, id: unknown) => {
   if (!isAlbumId(id)) throw new Error('Invalid album.');
   library.deleteAlbum(id);
   notifyLibraryChanged();
+});
+ipcMain.handle('albums:export', async (_event, id: unknown) => {
+  if (!isAlbumId(id)) throw new Error('Invalid album.');
+  const album = library.listAlbums().find((a) => a.id === id);
+  if (!album) throw new Error('That album no longer exists.');
+  const options = {
+    title: `Export “${album.name}”`,
+    buttonLabel: 'Export here',
+    defaultPath: app.getPath('pictures'),
+    properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[],
+  };
+  const choice = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+  const parent = choice.filePaths[0];
+  if (choice.canceled || !parent) return null;
+  const sources = album.members.flatMap((sha256) => {
+    const path = library.pathOf(sha256);
+    return path ? [{ sha256, path }] : [];
+  });
+  const result = await exportAlbum(album.name, sources, parent);
+  void shell.openPath(result.folder);
+  return result;
 });
 ipcMain.handle('map:open', (_event, latitude: unknown, longitude: unknown) => {
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return;

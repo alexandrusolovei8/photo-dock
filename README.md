@@ -34,7 +34,8 @@ this repository.
 
 ## Features
 
-- **Import over Wi‑Fi** with QR pairing, resumable, skipping what the computer already has.
+- **Import over Wi‑Fi** with QR pairing, resumable, skipping what the computer already has, three files
+  at a time.
 - **Safe free-up:** the phone deletes only what the computer has just re-read and confirmed.
 - **Library by month** with thumbnails (the OS thumbnailer on Windows and macOS, so HEIC and videos work
   where the system has the codecs) and a full-screen viewer.
@@ -42,6 +43,11 @@ this repository.
   apart; extra copies go to the system trash, never deleted outright.
 - **Offline map:** photos with GPS appear as bubbles on a Natural Earth world map drawn locally, so
   your locations never leave your computer.
+- **Review mode:** go through the library one photo at a time with the keyboard (K keep, D discard,
+  F favorite, Z undo). Discarded photos wait in a pile until you send them to the system trash.
+- **Albums and suggested events:** albums point at photos without copying them. Events are suggested
+  from time gaps (the days of a trip away from home are joined) and named with the country, offline.
+- **Export an album** to an ordinary folder; every copy is checked against the original's hash.
 
 ## Structure
 
@@ -110,7 +116,7 @@ the QR code in the desktop window. The phone should show “Connected to …” 
 - [x] **Phase 0 · Foundations:** monorepo, QR pairing, CI.
 - [ ] **Phase 1 · MVP:** resumable import, `Year/Month` library, SQLite, thumbnails, exact duplicates,
       verification and safe deletion.
-- [ ] **Phase 2 · Better organization:** ~~near-duplicates~~, ~~map by place~~, events and albums.
+- [ ] **Phase 2 · Better organization:** ~~near-duplicates~~, ~~map by place~~, ~~review~~, ~~events and albums~~.
 - [ ] **Phase 3 · Showcase:** installers, E2E tests, metrics and a demo video.
 - [ ] **Phase 4 · Extras:** USB import for Android, local AI search, backup to an external drive.
 

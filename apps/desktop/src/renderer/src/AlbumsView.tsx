@@ -172,6 +172,7 @@ function AlbumDetail({
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(album.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [message, setMessage] = useState<string | null>(notice);
 
@@ -234,6 +235,28 @@ function AlbumDetail({
             <>
               <button type="button" onClick={() => setSelected(new Set())} disabled={photos.length === 0}>
                 Select
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={photos.length === 0 || exporting}
+                onClick={() => {
+                  setExporting(true);
+                  setMessage(null);
+                  window.photodock
+                    .exportAlbum(album.id)
+                    .then((result) => {
+                      if (!result) return;
+                      setMessage(
+                        `Copied ${result.copied} ${result.copied === 1 ? 'photo' : 'photos'} to ${result.folder}` +
+                          (result.failed > 0 ? `. ${result.failed} could not be copied.` : '.'),
+                      );
+                    })
+                    .catch((e: unknown) => setMessage(errorText(e)))
+                    .finally(() => setExporting(false));
+                }}
+              >
+                {exporting ? 'Exporting…' : 'Export to folder'}
               </button>
               <button
                 type="button"

@@ -32,6 +32,7 @@ const api: PhotoDockApi = {
   deleteAlbum: async (albumId) => {
     await ipcRenderer.invoke('albums:delete', albumId);
   },
+  exportAlbum: (albumId) => ipcRenderer.invoke('albums:export', albumId),
   openInMap: async (latitude, longitude) => {
     await ipcRenderer.invoke('map:open', latitude, longitude);
   },

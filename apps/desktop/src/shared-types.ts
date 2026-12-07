@@ -77,6 +77,8 @@ export interface PhotoDockApi {
   renameAlbum(albumId: number, name: string): Promise<void>;
   /** Deletes the album, not its photos. */
   deleteAlbum(albumId: number): Promise<void>;
+  /** Copies the album into a folder the user picks. `null` if they cancel. */
+  exportAlbum(albumId: number): Promise<{ folder: string; copied: number; failed: number } | null>;
   openInMap(latitude: number, longitude: number): Promise<void>;
   onLibraryChanged(listener: (summary: LibrarySummary) => void): () => void;
   openLibraryFolder(): Promise<void>;
