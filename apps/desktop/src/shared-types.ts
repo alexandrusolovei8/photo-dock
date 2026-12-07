@@ -1,0 +1,27 @@
+/** Types that cross the bridge between the main process and the UI. */
+import type { MobilePlatform } from '@photodock/shared';
+
+export interface PairingInfo {
+  /** URL encoded in the QR code. */
+  url: string;
+  /** QR code image as a PNG data URL. */
+  qrDataUrl: string;
+  host: string;
+  port: number;
+  serverName: string;
+  /** Other IPs of this computer, in case the chosen one is wrong. */
+  otherHosts: string[];
+}
+
+export interface ConnectedDevice {
+  deviceName: string;
+  platform: MobilePlatform;
+  address: string;
+  /** ISO date of the last hello. */
+  lastSeen: string;
+}
+
+export interface PhotoDockApi {
+  getPairing(): Promise<PairingInfo>;
+  onDeviceHello(listener: (device: ConnectedDevice) => void): () => void;
+}

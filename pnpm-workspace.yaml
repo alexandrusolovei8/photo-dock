@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+
+# React Native and Electron work best with a flat node_modules.
+nodeLinker: hoisted
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+
+# A single React version for the whole monorepo (the one pinned by the Expo SDK).
+overrides:
+  react: 19.3.0
+  react-dom: 19.3.0

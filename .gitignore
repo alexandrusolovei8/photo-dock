@@ -1,0 +1,30 @@
+node_modules/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+.DS_Store
+.env*.local
+
+# Personal data: never commit photos, libraries or local databases
+library/
+Library/
+photos/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.heic
+*.HEIC
+*.jpg
+*.JPG
+*.jpeg
+*.mov
+*.MOV
+*.mp4
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
