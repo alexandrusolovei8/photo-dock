@@ -22,6 +22,16 @@ photos/
 *.mov
 *.MOV
 *.mp4
+*.heif
+*.webp
+*.dng
+*.DNG
+*.raw
+*.cr2
+*.nef
+*.arw
+*.avi
+*.3gp
 
 # Secrets
 .env
