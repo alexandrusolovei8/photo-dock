@@ -39,6 +39,18 @@
         }
       ],
       [
+        "expo-media-library",
+        {
+          "photosPermission": "PhotoDock reads your photos and videos to send them to your computer.",
+          "savePhotosPermission": false,
+          "isAccessMediaLocationEnabled": true,
+          "granularPermissions": [
+            "photo",
+            "video"
+          ]
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

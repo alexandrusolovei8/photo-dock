@@ -1,10 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import * as Device from 'expo-device';
 import { parsePairingUrl, type PairingPayload } from '@photodock/shared';
 import { sayHello } from './src/api';
+import { ImportPanel } from './src/ImportPanel';
+import { Button, colors, text } from './src/ui';
 
 type Screen =
   | { kind: 'home' }
@@ -69,7 +71,7 @@ export default function App() {
   }
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
       <StatusBar style="light" />
       <Text style={styles.title}>PhotoDock</Text>
       <Text style={styles.subtitle}>Move your photos to your computer and free up space.</Text>
@@ -77,73 +79,59 @@ export default function App() {
       <View style={styles.card}>
         {screen.kind === 'home' && (
           <>
-            <Text style={styles.body}>
+            <Text style={text.body}>
               Open the desktop app, connect this phone to the same Wi‑Fi and scan the QR code.
             </Text>
             <Button label="Scan QR code" onPress={startScan} />
           </>
         )}
-        {screen.kind === 'connecting' && (
-          <Text style={styles.body}>Connecting to {screen.pairing.name}…</Text>
-        )}
+        {screen.kind === 'connecting' && <Text style={text.body}>Connecting to {screen.pairing.name}…</Text>}
         {screen.kind === 'connected' && (
           <>
-            <Text style={styles.success}>Connected to {screen.serverName}</Text>
-            <Text style={styles.muted}>
+            <Text style={text.success}>Connected to {screen.serverName}</Text>
+            <Text style={text.muted}>
               {screen.pairing.host}:{screen.pairing.port}
             </Text>
-            <Button label="Scan another QR code" onPress={startScan} variant="secondary" />
           </>
         )}
         {screen.kind === 'error' && (
           <>
-            <Text style={styles.error}>{screen.message}</Text>
+            <Text style={text.error}>{screen.message}</Text>
             <Button label="Try again" onPress={startScan} />
           </>
         )}
       </View>
-    </View>
-  );
-}
 
-function Button({
-  label,
-  onPress,
-  variant = 'primary',
-}: {
-  label: string;
-  onPress: () => void;
-  variant?: 'primary' | 'secondary';
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        variant === 'secondary' && styles.buttonSecondary,
-        pressed && styles.buttonPressed,
-      ]}
-    >
-      <Text style={styles.buttonLabel}>{label}</Text>
-    </Pressable>
+      {screen.kind === 'connected' && (
+        <View style={styles.card}>
+          <ImportPanel pairing={screen.pairing} />
+        </View>
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  container: { flex: 1, backgroundColor: '#0f1115', padding: 24, paddingTop: 72, gap: 8 },
-  title: { color: '#e8eaf0', fontSize: 32, fontWeight: '700' },
-  subtitle: { color: '#9aa3b2', fontSize: 16, marginBottom: 24 },
-  card: { backgroundColor: '#171a21', borderColor: '#262b36', borderWidth: 1, borderRadius: 12, padding: 20, gap: 16 },
-  body: { color: '#e8eaf0', fontSize: 16, lineHeight: 22 },
-  muted: { color: '#9aa3b2', fontSize: 14 },
-  success: { color: '#7ee2a8', fontSize: 18, fontWeight: '600' },
-  error: { color: '#ff8a80', fontSize: 16, lineHeight: 22 },
-  button: { backgroundColor: '#4f7cff', borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
-  buttonSecondary: { backgroundColor: '#2a3040' },
-  buttonPressed: { opacity: 0.8 },
-  buttonLabel: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  screen: { flex: 1, backgroundColor: colors.background },
+  container: { padding: 24, paddingTop: 72, gap: 16 },
+  title: { color: colors.text, fontSize: 32, fontWeight: '700' },
+  subtitle: { color: colors.muted, fontSize: 16, marginBottom: 8 },
+  card: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 20,
+    gap: 16,
+  },
   scanOverlay: { position: 'absolute', left: 24, right: 24, bottom: 48, gap: 16 },
-  scanHint: { color: '#fff', fontSize: 16, textAlign: 'center', backgroundColor: 'rgba(0,0,0,0.55)', padding: 12, borderRadius: 10 },
+  scanHint: {
+    color: '#fff',
+    fontSize: 16,
+    textAlign: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    padding: 12,
+    borderRadius: 10,
+  },
 });

@@ -8,7 +8,8 @@ The project is two apps that talk over your home Wi‑Fi:
 - **Mobile** (React Native + Expo): sends the photos and only deletes them from the phone once the
   computer confirms the copy is identical.
 
-> Status: **phase 0 (foundations)**. The phone already pairs with the computer by scanning a QR code.
+> Status: **phase 1 (MVP) in progress**. The phone pairs with the computer by scanning a QR code, sends
+> new photos and videos, and deletes from the phone only what the computer has re-checked.
 
 ## How it works
 
@@ -22,8 +23,14 @@ Gallery → Selection + hash → Queue ──HTTP (local network)──▶ Local
 
 1. The computer starts a local HTTP server and shows a QR code with its IP, port and a secret token.
 2. The phone scans the QR code and introduces itself (`POST /api/v1/hello` with the token).
-3. *(Phase 1)* The phone sends each photo with its SHA‑256 hash; the computer stores it under
-   `Year/Month/`, recomputes the hash and, if it matches, allows the phone to delete it.
+3. The phone hashes each photo (SHA‑256) and asks which ones the computer already has.
+4. It streams the missing ones. The computer writes each file to a temporary folder, checks the hash,
+   moves it to `Year/Month/` (date from EXIF, then the phone, then today) and reads it back again.
+5. To free up space, the computer re-reads every stored copy from disk. The phone deletes only the
+   items confirmed in that moment, and the phone's own confirmation dialog asks once more.
+
+Photos are stored in `Pictures/PhotoDock` and the index (SQLite) in the app's data folder, never in
+this repository.
 
 ## Structure
 
@@ -66,6 +73,11 @@ Scan the QR code shown in the terminal with Expo Go. In the app, tap **Scan QR c
 the QR code in the desktop window. The phone should show “Connected to …” and appear under
 “Connected phones” on the computer.
 
+> **If Expo Go is not enough.** Expo Go uses its own permissions and settings, not the ones in
+> `app.json` (for example, keeping the GPS location in photos on Android). If photo access is limited
+> or something behaves differently, build the app once with `npx expo run:android` (needs Android
+> Studio) or `npx expo run:ios` (needs a Mac with Xcode), from `apps/mobile`.
+
 ## Scripts
 
 | Command | What it does |
@@ -80,7 +92,7 @@ the QR code in the desktop window. The phone should show “Connected to …” 
 
 - The server only accepts requests carrying the QR token, which changes every time the app starts.
 - Only the local network is used; no port is exposed to the internet.
-- Nothing is deleted from the phone without a hash check on the computer *(phase 1)*.
+- Nothing is deleted from the phone without a fresh hash check on the computer.
 
 ## Roadmap
 

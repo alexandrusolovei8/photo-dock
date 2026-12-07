@@ -55,6 +55,15 @@ function header(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+function decodeHeader(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /**
  * Builds the local HTTP server the phone talks to.
  * It does not start listening, so tests can use `server.inject()` without opening ports.
@@ -138,7 +147,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
           sha256,
           fileName,
           createdAt: Number.isFinite(createdAt) ? createdAt : undefined,
-          assetId: header(request.headers[UPLOAD_HEADERS.assetId]),
+          assetId: decodeHeader(header(request.headers[UPLOAD_HEADERS.assetId])),
           device: devices.get(request.ip),
         });
         options.onAssetStored?.(result);
