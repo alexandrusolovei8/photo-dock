@@ -17,10 +17,15 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            target: --win
             files: apps/desktop/dist/*.exe
-          - os: macos-latest
-            files: apps/desktop/dist/*.dmg
+          # macOS runners on this account never start, so the Mac app is packaged on Linux
+          # as a zip (Apple silicon and Intel). It is unsigned: see the README for the first launch.
           - os: ubuntu-latest
+            target: --mac zip --arm64 --x64
+            files: apps/desktop/dist/*.zip
+          - os: ubuntu-latest
+            target: --linux
             files: apps/desktop/dist/*.AppImage
     runs-on: ${{ matrix.os }}
     steps:
@@ -31,13 +36,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @photodock/desktop package
+      - run: pnpm --filter @photodock/desktop package ${{ matrix.target }}
         env:
           # Unsigned builds: do not look for signing certificates.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: PhotoDock-${{ runner.os }}
+          name: PhotoDock-${{ runner.os }}-${{ strategy.job-index }}
           path: ${{ matrix.files }}
           if-no-files-found: error
 

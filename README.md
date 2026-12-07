@@ -151,7 +151,7 @@ Get the installer for your system from the [latest release](https://github.com/a
 | System | File | First launch |
 | --- | --- | --- |
 | Windows 10/11 | `PhotoDock-Setup-x.y.z.exe` | The installer is not signed yet: choose **More info → Run anyway**. |
-| macOS (Apple silicon) | `PhotoDock-x.y.z-arm64.dmg` | Not notarized yet: open it once, then go to **System Settings → Privacy & Security → Open Anyway**. |
+| macOS | `PhotoDock-x.y.z-arm64.zip` (Apple silicon) or `-x64.zip` (Intel) | Not signed yet. Unzip, move **PhotoDock** to Applications, then run `xattr -cr /Applications/PhotoDock.app` once in Terminal and open it. |
 | Linux | `PhotoDock-x.y.z.AppImage` | `chmod +x` and run it. |
 
 The first time, allow PhotoDock on **private networks** when the firewall asks, otherwise the phone cannot connect.
