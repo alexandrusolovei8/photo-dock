@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { ConnectedDevice, PairingInfo } from '../../shared-types';
+import type { ConnectedDevice, LibrarySummary, PairingInfo } from '../../shared-types';
+import { formatBytes } from './format';
 
 const PLATFORM_LABEL: Record<ConnectedDevice['platform'], string> = {
   android: 'Android',
@@ -12,6 +13,7 @@ export function App() {
   const [pairing, setPairing] = useState<PairingInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
+  const [library, setLibrary] = useState<LibrarySummary | null>(null);
 
   useEffect(() => {
     window.photodock
@@ -19,9 +21,15 @@ export function App() {
       .then(setPairing)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
 
-    return window.photodock.onDeviceHello((device) => {
+    void window.photodock.getLibrarySummary().then(setLibrary);
+    const offLibrary = window.photodock.onLibraryChanged(setLibrary);
+    const offHello = window.photodock.onDeviceHello((device) => {
       setDevices((current) => [device, ...current.filter((d) => d.deviceName !== device.deviceName)]);
     });
+    return () => {
+      offLibrary();
+      offHello();
+    };
   }, []);
 
   return (
@@ -48,6 +56,24 @@ export function App() {
               {pairing.otherHosts.length > 0 && <> · other IPs: {pairing.otherHosts.join(', ')}</>}
             </p>
           </div>
+        )}
+      </section>
+
+      <section className="card" aria-labelledby="library-title">
+        <h2 id="library-title">Library</h2>
+        {library ? (
+          <div className="library">
+            <p>
+              <strong>{library.count.toLocaleString()}</strong> photos and videos ·{' '}
+              <strong>{formatBytes(library.totalBytes)}</strong>
+            </p>
+            <p className="muted small">{library.root}</p>
+            <button type="button" onClick={() => void window.photodock.openLibraryFolder()}>
+              Open folder
+            </button>
+          </div>
+        ) : (
+          <p className="muted">Loading…</p>
         )}
       </section>
 

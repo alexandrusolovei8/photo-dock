@@ -7,9 +7,9 @@ coverage/
 .env*.local
 
 # Personal data: never commit photos, libraries or local databases
-library/
-Library/
-photos/
+/library/
+/Library/
+/photos/
 *.db
 *.db-journal
 *.sqlite

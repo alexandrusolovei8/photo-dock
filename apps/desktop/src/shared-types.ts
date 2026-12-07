@@ -21,7 +21,17 @@ export interface ConnectedDevice {
   lastSeen: string;
 }
 
+export interface LibrarySummary {
+  /** Folder where photos are stored. */
+  root: string;
+  count: number;
+  totalBytes: number;
+}
+
 export interface PhotoDockApi {
   getPairing(): Promise<PairingInfo>;
   onDeviceHello(listener: (device: ConnectedDevice) => void): () => void;
+  getLibrarySummary(): Promise<LibrarySummary>;
+  onLibraryChanged(listener: (summary: LibrarySummary) => void): () => void;
+  openLibraryFolder(): Promise<void>;
 }

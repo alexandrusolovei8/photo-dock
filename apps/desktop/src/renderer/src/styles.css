@@ -42,3 +42,15 @@ h2 { margin: 0 0 16px; font-size: 18px; }
 .muted { color: #9aa3b2; }
 .small { font-size: 13px; }
 .error { color: #ff8a80; }
+
+.library p { margin: 0 0 8px; }
+button {
+  font: inherit;
+  color: #fff;
+  background: #2a3040;
+  border: 1px solid #39404f;
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+button:hover { background: #333a4d; }

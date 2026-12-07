@@ -1,9 +1,12 @@
 import { hostname } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import QRCode from 'qrcode';
 import { DEFAULT_PORT, PROTOCOL_VERSION, encodePairingUrl } from '@photodock/shared';
-import type { ConnectedDevice, PairingInfo } from '../shared-types';
+import type { ConnectedDevice, LibrarySummary, PairingInfo } from '../shared-types';
+import { LibraryDatabase } from './library/database';
+import { LibraryStore } from './library/store';
 import { listLanAddresses } from './network';
 import { buildServer, createToken, listenOnLan } from './server';
 
@@ -11,9 +14,20 @@ const serverName = hostname();
 const token = createToken();
 let mainWindow: BrowserWindow | null = null;
 
+// Photos go to the user's Pictures folder; the index lives with the app's own data.
+// Neither is inside the project folder, so nothing personal can end up in Git.
+const libraryRoot = join(app.getPath('pictures'), 'PhotoDock');
+mkdirSync(app.getPath('userData'), { recursive: true });
+const database = new LibraryDatabase(join(app.getPath('userData'), 'library.db'));
+const library = new LibraryStore(libraryRoot, database);
+
+const librarySummary = (): LibrarySummary => library.summary();
+
 const server = buildServer({
   token,
   serverName,
+  library,
+  onAssetStored: () => mainWindow?.webContents.send('library:changed', librarySummary()),
   logger: !app.isPackaged,
   onHello: (hello, address) => {
     const device: ConnectedDevice = {
@@ -73,6 +87,8 @@ function createWindow(): void {
 }
 
 ipcMain.handle('pairing:get', () => getPairing());
+ipcMain.handle('library:summary', () => librarySummary());
+ipcMain.handle('library:open', () => shell.openPath(libraryRoot));
 
 void app.whenReady().then(() => {
   createWindow();
@@ -86,5 +102,5 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  void server.close();
+  void server.close().finally(() => database.close());
 });

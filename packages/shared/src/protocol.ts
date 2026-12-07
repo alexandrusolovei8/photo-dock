@@ -17,6 +17,12 @@ export const API_ROUTES = {
   ping: '/api/v1/ping',
   /** Requires the token: the phone introduces itself to the computer. */
   hello: '/api/v1/hello',
+  /** Requires the token: which of these files does the computer already have? */
+  check: '/api/v1/assets/check',
+  /** Requires the token: `PUT /api/v1/assets/:sha256` streams one file. */
+  upload: '/api/v1/assets',
+  /** Requires the token: re-hash stored files right before the phone deletes them. */
+  verify: '/api/v1/assets/verify',
 } as const;
 
 export type MobilePlatform = 'android' | 'ios' | 'web' | 'other';
@@ -45,7 +51,7 @@ export interface HelloResponse {
 /** Error response shared by every route. */
 export interface ErrorResponse {
   ok: false;
-  error: 'unauthorized' | 'bad_request' | 'protocol_mismatch';
+  error: 'unauthorized' | 'bad_request' | 'protocol_mismatch' | 'hash_mismatch' | 'server_error';
   message: string;
 }
 
