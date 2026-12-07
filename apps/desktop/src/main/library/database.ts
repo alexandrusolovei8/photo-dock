@@ -96,6 +96,11 @@ export class LibraryDatabase {
     return result.changes === 1;
   }
 
+  /** Every asset, newest capture first. */
+  list(): AssetRow[] {
+    return this.db.prepare(`SELECT ${COLUMNS} FROM assets ORDER BY taken_at DESC, imported_at DESC`).all() as unknown as AssetRow[];
+  }
+
   markVerified(sha256: string, at: number): void {
     this.db.prepare('UPDATE assets SET verified_at = ? WHERE sha256 = ?').run(at, sha256);
   }

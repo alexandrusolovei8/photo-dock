@@ -12,6 +12,7 @@ const api: PhotoDockApi = {
   getPairing: () => ipcRenderer.invoke('pairing:get'),
   onDeviceHello: (listener) => subscribe<ConnectedDevice>('device:hello', listener),
   getLibrarySummary: () => ipcRenderer.invoke('library:summary'),
+  listLibrary: () => ipcRenderer.invoke('library:list'),
   onLibraryChanged: (listener) => subscribe<LibrarySummary>('library:changed', listener),
   openLibraryFolder: async () => {
     await ipcRenderer.invoke('library:open');

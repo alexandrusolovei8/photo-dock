@@ -7,8 +7,11 @@ import { DEFAULT_PORT, PROTOCOL_VERSION, encodePairingUrl } from '@photodock/sha
 import type { ConnectedDevice, LibrarySummary, PairingInfo } from '../shared-types';
 import { LibraryDatabase } from './library/database';
 import { LibraryStore } from './library/store';
+import { handleMediaRequests, registerMediaScheme } from './media';
 import { listLanAddresses } from './network';
 import { buildServer, createToken, listenOnLan } from './server';
+
+registerMediaScheme();
 
 const serverName = hostname();
 const token = createToken();
@@ -88,9 +91,11 @@ function createWindow(): void {
 
 ipcMain.handle('pairing:get', () => getPairing());
 ipcMain.handle('library:summary', () => librarySummary());
+ipcMain.handle('library:list', () => library.list());
 ipcMain.handle('library:open', () => shell.openPath(libraryRoot));
 
 void app.whenReady().then(() => {
+  handleMediaRequests((sha256) => library.pathOf(sha256), join(app.getPath('userData'), 'thumbnails'));
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -21,6 +21,17 @@ export interface ConnectedDevice {
   lastSeen: string;
 }
 
+/** One photo or video, as the library grid shows it. */
+export interface LibraryItem {
+  sha256: string;
+  relativePath: string;
+  fileName: string;
+  /** Capture time, ms since epoch. */
+  takenAt: number;
+  size: number;
+  kind: 'photo' | 'video';
+}
+
 export interface LibrarySummary {
   /** Folder where photos are stored. */
   root: string;
@@ -32,6 +43,7 @@ export interface PhotoDockApi {
   getPairing(): Promise<PairingInfo>;
   onDeviceHello(listener: (device: ConnectedDevice) => void): () => void;
   getLibrarySummary(): Promise<LibrarySummary>;
+  listLibrary(): Promise<LibraryItem[]>;
   onLibraryChanged(listener: (summary: LibrarySummary) => void): () => void;
   openLibraryFolder(): Promise<void>;
 }

@@ -5,6 +5,7 @@ import { join, parse, posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { sanitizeFileName } from '@photodock/shared';
+import type { LibraryItem } from '../../shared-types';
 import type { LibraryDatabase } from './database';
 import { folderFor, readExifDate, resolveTakenAt } from './dates';
 import { hashFile, HashingStream } from './hash';
@@ -39,6 +40,8 @@ export interface VerifyResult {
   verified: string[];
   missing: string[];
 }
+
+const VIDEO_EXTENSIONS = /\.(mp4|mov|m4v|3gp|avi|mkv|webm)$/i;
 
 const exists = (path: string) =>
   access(path).then(
@@ -147,6 +150,24 @@ export class LibraryStore {
 
   summary() {
     return { root: this.root, ...this.db.summary() };
+  }
+
+  /** Everything in the library, newest first, as the UI needs it. */
+  list(): LibraryItem[] {
+    return this.db.list().map((row) => ({
+      sha256: row.sha256,
+      relativePath: row.relativePath,
+      fileName: row.relativePath.slice(row.relativePath.lastIndexOf('/') + 1),
+      takenAt: row.takenAt,
+      size: row.size,
+      kind: VIDEO_EXTENSIONS.test(row.relativePath) ? 'video' : 'photo',
+    }));
+  }
+
+  /** Absolute path of a stored file, or undefined if it is not in the library. */
+  pathOf(sha256: string): string | undefined {
+    const row = this.db.get(sha256);
+    return row && this.absolute(row.relativePath);
   }
 
   private absolute(relativePath: string): string {
