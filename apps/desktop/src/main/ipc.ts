@@ -21,3 +21,7 @@ export function parseReviewPatch(value: unknown): ReviewPatch | null {
   }
   return Object.keys(patch).length > 0 ? patch : null;
 }
+
+export function isAlbumId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}

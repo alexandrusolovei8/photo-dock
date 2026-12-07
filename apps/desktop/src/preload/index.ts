@@ -18,6 +18,20 @@ const api: PhotoDockApi = {
   setReview: async (sha256s, patch) => {
     await ipcRenderer.invoke('library:review', sha256s, patch);
   },
+  listAlbums: () => ipcRenderer.invoke('albums:list'),
+  createAlbum: (name, sha256s) => ipcRenderer.invoke('albums:create', name, sha256s),
+  addToAlbum: async (albumId, sha256s) => {
+    await ipcRenderer.invoke('albums:add', albumId, sha256s);
+  },
+  removeFromAlbum: async (albumId, sha256s) => {
+    await ipcRenderer.invoke('albums:remove', albumId, sha256s);
+  },
+  renameAlbum: async (albumId, name) => {
+    await ipcRenderer.invoke('albums:rename', albumId, name);
+  },
+  deleteAlbum: async (albumId) => {
+    await ipcRenderer.invoke('albums:delete', albumId);
+  },
   openInMap: async (latitude, longitude) => {
     await ipcRenderer.invoke('map:open', latitude, longitude);
   },

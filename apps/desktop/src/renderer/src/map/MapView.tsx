@@ -1,11 +1,9 @@
 import { geoMercator, geoPath } from 'd3-geo';
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
-import { feature } from 'topojson-client';
-import type { GeometryCollection, Topology } from 'topojson-specification';
-import countriesTopology from 'world-atlas/countries-50m.json';
 import type { LibraryItem } from '../../../shared-types';
 import { Viewer } from '../LibraryGrid';
 import { clampView, clusterPoints, fitView, zoomAt, type View } from './geometry';
+import { countries } from './world';
 
 // The map is drawn in a fixed 1000×640 space and scaled to the window by the SVG viewBox.
 const W = 1000;
@@ -13,8 +11,6 @@ const H = 640;
 /** Bubbles closer than this many screen pixels merge into one. */
 const CELL_PX = 48;
 
-const topology = countriesTopology as unknown as Topology<{ countries: GeometryCollection }>;
-const countries = feature(topology, topology.objects.countries);
 // Mercator, framed from 58°S to 80°N: the inhabited world fills the box.
 const projection = geoMercator().fitExtent(
   [

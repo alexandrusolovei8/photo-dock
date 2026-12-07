@@ -48,7 +48,28 @@ const MIGRATIONS = [
      favorite    INTEGER NOT NULL DEFAULT 0,
      reviewed_at INTEGER
    );`,
+  // Albums only point at photos: a photo can be in many albums and is never copied.
+  `CREATE TABLE albums (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     name       TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   );
+   CREATE TABLE album_assets (
+     album_id INTEGER NOT NULL REFERENCES albums (id) ON DELETE CASCADE,
+     sha256   TEXT NOT NULL REFERENCES assets (sha256) ON DELETE CASCADE,
+     added_at INTEGER NOT NULL,
+     PRIMARY KEY (album_id, sha256)
+   );
+   CREATE INDEX album_assets_sha256 ON album_assets (sha256);`,
 ];
+
+export interface AlbumRow {
+  id: number;
+  name: string;
+  createdAt: number;
+  /** Photos in the album, oldest capture first. */
+  members: string[];
+}
 
 export type ReviewDecision = 'keep' | 'discard';
 
@@ -219,6 +240,72 @@ export class LibraryDatabase {
       | { decision: ReviewDecision | null; favorite: number }
       | undefined;
     return { decision: row?.decision ?? null, favorite: row?.favorite === 1 };
+  }
+
+  listAlbums(): AlbumRow[] {
+    const albums = this.db
+      .prepare('SELECT id, name, created_at AS createdAt FROM albums ORDER BY created_at DESC, id DESC')
+      .all() as unknown as Omit<AlbumRow, 'members'>[];
+    const members = this.db.prepare(
+      `SELECT aa.sha256 FROM album_assets aa JOIN assets a ON a.sha256 = aa.sha256
+       WHERE aa.album_id = ? ORDER BY a.taken_at, aa.sha256`,
+    );
+    return albums.map((album) => ({
+      id: Number(album.id),
+      name: album.name,
+      createdAt: Number(album.createdAt),
+      members: (members.all(album.id) as { sha256: string }[]).map((row) => row.sha256),
+    }));
+  }
+
+  albumExists(id: number): boolean {
+    return this.db.prepare('SELECT 1 FROM albums WHERE id = ?').get(id) !== undefined;
+  }
+
+  createAlbum(name: string, sha256s: string[], at: number): number {
+    return this.transaction(() => {
+      const { lastInsertRowid } = this.db.prepare('INSERT INTO albums (name, created_at) VALUES (?, ?)').run(name, at);
+      const id = Number(lastInsertRowid);
+      this.insertMembers(id, sha256s, at);
+      return id;
+    });
+  }
+
+  addToAlbum(id: number, sha256s: string[], at: number): void {
+    this.transaction(() => this.insertMembers(id, sha256s, at));
+  }
+
+  removeFromAlbum(id: number, sha256s: string[]): void {
+    const statement = this.db.prepare('DELETE FROM album_assets WHERE album_id = ? AND sha256 = ?');
+    this.transaction(() => {
+      for (const sha of sha256s) statement.run(id, sha);
+    });
+  }
+
+  renameAlbum(id: number, name: string): void {
+    this.db.prepare('UPDATE albums SET name = ? WHERE id = ?').run(name, id);
+  }
+
+  /** Deletes the album only; its photos stay in the library. */
+  deleteAlbum(id: number): void {
+    this.db.prepare('DELETE FROM albums WHERE id = ?').run(id);
+  }
+
+  private insertMembers(id: number, sha256s: string[], at: number): void {
+    const statement = this.db.prepare('INSERT OR IGNORE INTO album_assets (album_id, sha256, added_at) VALUES (?, ?, ?)');
+    for (const sha of this.existing(sha256s)) statement.run(id, sha, at);
+  }
+
+  private transaction<T>(work: () => T): T {
+    this.db.exec('BEGIN');
+    try {
+      const result = work();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   /** Removes an asset from the index (its metadata goes with it). */

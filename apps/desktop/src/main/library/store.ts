@@ -5,7 +5,7 @@ import { join, parse, posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { sanitizeFileName } from '@photodock/shared';
-import type { LibraryItem } from '../../shared-types';
+import type { Album, LibraryItem } from '../../shared-types';
 import type { LibraryDatabase, ReviewPatch } from './database';
 import { folderFor, readExifDate, resolveTakenAt } from './dates';
 import { hashFile, HashingStream } from './hash';
@@ -180,6 +180,37 @@ export class LibraryStore {
     return this.db.setReview(sha256s, patch, this.now().getTime());
   }
 
+  listAlbums(): Album[] {
+    return this.db.listAlbums();
+  }
+
+  createAlbum(name: string, sha256s: string[]): number {
+    return this.db.createAlbum(cleanAlbumName(name), sha256s, this.now().getTime());
+  }
+
+  addToAlbum(id: number, sha256s: string[]): void {
+    this.requireAlbum(id);
+    this.db.addToAlbum(id, sha256s, this.now().getTime());
+  }
+
+  removeFromAlbum(id: number, sha256s: string[]): void {
+    this.requireAlbum(id);
+    this.db.removeFromAlbum(id, sha256s);
+  }
+
+  renameAlbum(id: number, name: string): void {
+    this.requireAlbum(id);
+    this.db.renameAlbum(id, cleanAlbumName(name));
+  }
+
+  deleteAlbum(id: number): void {
+    this.db.deleteAlbum(id);
+  }
+
+  private requireAlbum(id: number): void {
+    if (!this.db.albumExists(id)) throw new Error('That album no longer exists.');
+  }
+
   /** Photos that look alike, as groups of hashes. */
   similarGroups(): string[][] {
     const fingerprinted = this.db
@@ -236,4 +267,11 @@ export class LibraryStore {
       if (!taken) return candidate;
     }
   }
+}
+
+/** Album names are shown in the UI and used as folder names on export: keep them short and printable. */
+export function cleanAlbumName(name: string): string {
+  const clean = name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!clean) throw new Error('Album names cannot be empty.');
+  return clean;
 }

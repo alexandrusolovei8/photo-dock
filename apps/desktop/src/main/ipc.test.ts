@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHashList, parseReviewPatch } from './ipc';
+import { isAlbumId, isHashList, parseReviewPatch } from './ipc';
 
 describe('isHashList', () => {
   it('accepts lists of SHA-256 hashes only', () => {
@@ -26,4 +26,13 @@ describe('parseReviewPatch', () => {
       expect(parseReviewPatch(input)).toBeNull();
     },
   );
+});
+
+describe('isAlbumId', () => {
+  it('accepts positive integers only', () => {
+    expect(isAlbumId(3)).toBe(true);
+    expect(isAlbumId(0)).toBe(false);
+    expect(isAlbumId(1.5)).toBe(false);
+    expect(isAlbumId('3')).toBe(false);
+  });
 });

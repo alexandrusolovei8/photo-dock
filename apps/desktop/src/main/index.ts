@@ -11,7 +11,7 @@ import { LibraryStore } from './library/store';
 import { MetadataIndexer } from './library/indexer';
 import { fingerprintFile } from './fingerprint';
 import { handleMediaRequests, registerMediaScheme } from './media';
-import { isHashList, parseReviewPatch } from './ipc';
+import { isAlbumId, isHashList, parseReviewPatch } from './ipc';
 import { listLanAddresses } from './network';
 import { buildServer, createToken, listenOnLan } from './server';
 
@@ -119,6 +119,33 @@ ipcMain.handle('library:review', (_event, sha256s: unknown, patch: unknown) => {
   const review = parseReviewPatch(patch);
   if (!review) throw new Error('Invalid review.');
   library.setReview(sha256s, review);
+  notifyLibraryChanged();
+});
+ipcMain.handle('albums:list', () => library.listAlbums());
+ipcMain.handle('albums:create', (_event, name: unknown, sha256s: unknown) => {
+  if (typeof name !== 'string' || !isHashList(sha256s)) throw new Error('Invalid album.');
+  const id = library.createAlbum(name, sha256s);
+  notifyLibraryChanged();
+  return id;
+});
+ipcMain.handle('albums:add', (_event, id: unknown, sha256s: unknown) => {
+  if (!isAlbumId(id) || !isHashList(sha256s)) throw new Error('Invalid album.');
+  library.addToAlbum(id, sha256s);
+  notifyLibraryChanged();
+});
+ipcMain.handle('albums:remove', (_event, id: unknown, sha256s: unknown) => {
+  if (!isAlbumId(id) || !isHashList(sha256s)) throw new Error('Invalid album.');
+  library.removeFromAlbum(id, sha256s);
+  notifyLibraryChanged();
+});
+ipcMain.handle('albums:rename', (_event, id: unknown, name: unknown) => {
+  if (!isAlbumId(id) || typeof name !== 'string') throw new Error('Invalid album.');
+  library.renameAlbum(id, name);
+  notifyLibraryChanged();
+});
+ipcMain.handle('albums:delete', (_event, id: unknown) => {
+  if (!isAlbumId(id)) throw new Error('Invalid album.');
+  library.deleteAlbum(id);
   notifyLibraryChanged();
 });
 ipcMain.handle('map:open', (_event, latitude: unknown, longitude: unknown) => {

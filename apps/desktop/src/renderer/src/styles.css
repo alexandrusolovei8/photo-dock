@@ -148,3 +148,24 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; margin-left: 6px; bo
 .review-actions { display: flex; gap: 12px; }
 .review-actions button { min-width: 130px; padding: 10px 16px; }
 .review-hint { min-height: 20px; }
+
+.tile.selected { outline: 3px solid #4f7cff; outline-offset: -3px; }
+.tile.selected::after { content: '✓'; position: absolute; right: 6px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #4f7cff; color: #fff; font-size: 14px; line-height: 22px; text-align: center; }
+.actions, .album-picker { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+select, input { font: inherit; color: #fff; background: #1e222b; border: 1px solid #39404f; border-radius: 8px; padding: 7px 10px; }
+button:disabled { opacity: 0.5; cursor: default; }
+.select-bar { min-height: 40px; }
+.albums-section { margin-bottom: 32px; }
+.cards { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.album-card { display: grid; gap: 8px; justify-items: start; }
+.album-cover { width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #1e222b; display: grid; place-items: center; }
+.album-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.album-cover:hover img { opacity: 0.85; }
+.album-meta { display: grid; gap: 2px; }
+.detail-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; }
+.detail-title button { padding: 4px 10px; }
+.select-bar { flex-wrap: wrap; justify-content: space-between; }
+.select-bar .actions { flex-wrap: nowrap; }
+.album-picker { flex-wrap: nowrap; }
+.album-picker input { width: 170px; }
+.album-picker select { max-width: 200px; }

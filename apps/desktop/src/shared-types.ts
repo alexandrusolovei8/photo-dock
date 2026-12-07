@@ -50,6 +50,15 @@ export interface LibrarySummary {
   totalBytes: number;
 }
 
+/** A hand-made collection of photos. Photos are not copied: albums only point at them. */
+export interface Album {
+  id: number;
+  name: string;
+  createdAt: number;
+  /** Hashes of the photos, oldest capture first. */
+  members: string[];
+}
+
 export interface PhotoDockApi {
   getPairing(): Promise<PairingInfo>;
   onDeviceHello(listener: (device: ConnectedDevice) => void): () => void;
@@ -61,6 +70,13 @@ export interface PhotoDockApi {
   moveToTrash(sha256s: string[]): Promise<{ trashed: number }>;
   /** Records review decisions; only the fields given change. */
   setReview(sha256s: string[], patch: ReviewPatch): Promise<void>;
+  listAlbums(): Promise<Album[]>;
+  createAlbum(name: string, sha256s: string[]): Promise<number>;
+  addToAlbum(albumId: number, sha256s: string[]): Promise<void>;
+  removeFromAlbum(albumId: number, sha256s: string[]): Promise<void>;
+  renameAlbum(albumId: number, name: string): Promise<void>;
+  /** Deletes the album, not its photos. */
+  deleteAlbum(albumId: number): Promise<void>;
   openInMap(latitude: number, longitude: number): Promise<void>;
   onLibraryChanged(listener: (summary: LibrarySummary) => void): () => void;
   openLibraryFolder(): Promise<void>;

@@ -176,3 +176,46 @@ describe('LibraryStore review', () => {
     expect(db.review(sha(data))).toEqual({ decision: null, favorite: false });
   });
 });
+
+describe('LibraryStore albums', () => {
+  it('creates albums that point at photos without copying them', async () => {
+    const older = Buffer.from('older');
+    const newer = Buffer.from('newer');
+    await store.ingest(Readable.from([newer]), { sha256: sha(newer), fileName: 'b.jpg', createdAt: july2024 + 1000 });
+    await upload(older, 'a.jpg');
+    const id = store.createAlbum('  Summer\n in   Valencia ', [sha(newer), sha(older), 'f'.repeat(64)]);
+    expect(store.listAlbums()).toEqual([
+      { id, name: 'Summer in Valencia', createdAt: now.getTime(), members: [sha(older), sha(newer)] },
+    ]);
+    expect(readdirSync(join(root, 'library', '2024', '07'))).toHaveLength(2);
+  });
+
+  it('adds, removes, renames and deletes, leaving the photos alone', async () => {
+    const a = Buffer.from('a');
+    const b = Buffer.from('b');
+    await upload(a, 'a.jpg');
+    await upload(b, 'b.jpg');
+    const id = store.createAlbum('Trip', [sha(a)]);
+    store.addToAlbum(id, [sha(a), sha(b)]);
+    expect(store.listAlbums()[0]!.members).toHaveLength(2);
+    store.removeFromAlbum(id, [sha(a)]);
+    store.renameAlbum(id, 'Best of the trip');
+    expect(store.listAlbums()[0]).toMatchObject({ name: 'Best of the trip', members: [sha(b)] });
+    store.deleteAlbum(id);
+    expect(store.listAlbums()).toEqual([]);
+    expect(store.list()).toHaveLength(2);
+  });
+
+  it('drops a photo from its albums when it is trashed', async () => {
+    const a = Buffer.from('a');
+    await upload(a, 'a.jpg');
+    const id = store.createAlbum('Trip', [sha(a)]);
+    await store.moveToTrash([sha(a)], async () => {});
+    expect(store.listAlbums()).toEqual([{ id, name: 'Trip', createdAt: now.getTime(), members: [] }]);
+  });
+
+  it('refuses empty names and unknown albums', () => {
+    expect(() => store.createAlbum('   ', [])).toThrow(/empty/);
+    expect(() => store.addToAlbum(999, [])).toThrow(/no longer exists/);
+  });
+});

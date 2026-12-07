@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { ConnectedDevice, LibraryItem, LibrarySummary, PairingInfo } from '../../shared-types';
+import type { Album, ConnectedDevice, LibraryItem, LibrarySummary, PairingInfo } from '../../shared-types';
+import { AlbumsView } from './AlbumsView';
 import { formatBytes } from './format';
 import { LibraryGrid } from './LibraryGrid';
 import { MapView } from './map/MapView';
@@ -19,7 +20,8 @@ export function App() {
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
   const [summary, setSummary] = useState<LibrarySummary | null>(null);
   const [items, setItems] = useState<LibraryItem[]>([]);
-  const [view, setView] = useState<'all' | 'review' | 'map' | 'similar'>('all');
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [view, setView] = useState<'all' | 'review' | 'albums' | 'map' | 'similar'>('all');
   // Bumps whenever the library changes, so views can refresh.
   const [version, setVersion] = useState(0);
 
@@ -31,6 +33,7 @@ export function App() {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     void api.getLibrarySummary().then(setSummary);
     void api.listLibrary().then(setItems);
+    void api.listAlbums().then(setAlbums);
 
     // Many photos can arrive per second: refresh the grid at most twice a second.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,6 +42,7 @@ export function App() {
       timer ??= setTimeout(() => {
         timer = undefined;
         void api.listLibrary().then(setItems);
+        void api.listAlbums().then(setAlbums);
         setVersion((v) => v + 1);
       }, 500);
     });
@@ -120,6 +124,9 @@ export function App() {
           <button type="button" aria-pressed={view === 'review'} onClick={() => setView('review')}>
             Review <span className="muted">{items.filter((i) => i.decision === null).length.toLocaleString()}</span>
           </button>
+          <button type="button" aria-pressed={view === 'albums'} onClick={() => setView('albums')}>
+            Albums <span className="muted">{albums.length.toLocaleString()}</span>
+          </button>
           <button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}>
             Map
           </button>
@@ -127,7 +134,8 @@ export function App() {
             Similar photos
           </button>
         </nav>
-        {view === 'all' && <LibraryGrid items={items} />}
+        {view === 'all' && <LibraryGrid items={items} albums={albums} />}
+        {view === 'albums' && <AlbumsView items={items} albums={albums} />}
         {view === 'review' && <ReviewView items={items} />}
         {view === 'map' && <MapView items={items} />}
         {view === 'similar' && <SimilarView items={items} version={version} />}
