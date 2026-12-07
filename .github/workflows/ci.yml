@@ -22,3 +22,17 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build:desktop
+
+  e2e:
+    # Starts the real app in a virtual display and drives it like a user, with a simulated phone.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:desktop
+      - run: xvfb-run -a pnpm --filter @photodock/desktop e2e

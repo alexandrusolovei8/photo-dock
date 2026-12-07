@@ -4,8 +4,9 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   main: {
-    // The shared package is plain TypeScript: bundle it instead of externalizing it.
-    build: { externalizeDeps: { exclude: ['@photodock/shared'] } },
+    // Bundle every dependency into the main process: the installed app then needs no node_modules,
+    // which keeps installers small and avoids packaging a pnpm workspace.
+    build: { externalizeDeps: false },
   },
   preload: {
     build: { externalizeDeps: { exclude: ['@photodock/shared'] } },

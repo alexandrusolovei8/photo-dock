@@ -8,7 +8,7 @@ The project is two apps that talk over your home Wi‑Fi:
 - **Mobile** (React Native + Expo): sends the photos and only deletes them from the phone once the
   computer confirms the copy is identical.
 
-> Status: **phase 1 (MVP) in progress**. The phone pairs with the computer by scanning a QR code, sends
+> Status: **phase 3 (showcase) in progress**. The phone pairs with the computer by scanning a QR code, sends
 > new photos and videos, and deletes from the phone only what the computer has re-checked.
 
 ## How it works
@@ -59,6 +59,13 @@ packages/
   shared/    Protocol and types shared by both apps (with tests)
 ```
 
+## Download
+
+Installers for Windows, macOS and Linux are built by GitHub Actions (workflow **Installers**): open the
+latest run and download the file for your system from **Artifacts**. They are not signed yet, so the
+first launch shows a warning: on Windows choose **More info → Run anyway**; on macOS right-click the
+app and choose **Open**.
+
 ## Requirements
 
 - [Node.js](https://nodejs.org/) 22 or newer
@@ -102,7 +109,9 @@ the QR code in the desktop window. The phone should show “Connected to …” 
 | `pnpm dev:desktop` | Starts the desktop app in development mode |
 | `pnpm dev:mobile` | Starts the Expo dev server for the phone |
 | `pnpm build:desktop` | Builds the desktop app into `apps/desktop/out` |
-| `pnpm test` | Runs every test (Vitest) |
+| `pnpm package:desktop` | Builds the installer for the current system into `apps/desktop/dist` |
+| `pnpm test` | Runs every unit test (Vitest) |
+| `pnpm e2e` | Starts the built app and drives it with a simulated phone (run `pnpm build:desktop` first) |
 | `pnpm typecheck` | Type-checks the whole monorepo |
 
 ## Security
@@ -114,10 +123,10 @@ the QR code in the desktop window. The phone should show “Connected to …” 
 ## Roadmap
 
 - [x] **Phase 0 · Foundations:** monorepo, QR pairing, CI.
-- [ ] **Phase 1 · MVP:** resumable import, `Year/Month` library, SQLite, thumbnails, exact duplicates,
+- [x] **Phase 1 · MVP:** resumable import, `Year/Month` library, SQLite, thumbnails, exact duplicates,
       verification and safe deletion.
-- [ ] **Phase 2 · Better organization:** ~~near-duplicates~~, ~~map by place~~, ~~review~~, ~~events and albums~~.
-- [ ] **Phase 3 · Showcase:** installers, E2E tests, metrics and a demo video.
+- [x] **Phase 2 · Better organization:** ~~near-duplicates~~, ~~map by place~~, ~~review~~, ~~events and albums~~.
+- [ ] **Phase 3 · Showcase:** ~~installers~~, ~~E2E tests~~, metrics and a demo video.
 - [ ] **Phase 4 · Extras:** USB import for Android, local AI search, backup to an external drive.
 
 ## License

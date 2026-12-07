@@ -13,3 +13,9 @@ onlyBuiltDependencies:
 overrides:
   react: 19.3.0
   react-dom: 19.3.0
+
+# @peculiar/utils (pulled in by electron-builder) uses tslib without declaring it.
+packageExtensions:
+  '@peculiar/utils':
+    dependencies:
+      tslib: ^2.6.0

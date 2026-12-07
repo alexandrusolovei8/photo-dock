@@ -1,6 +1,6 @@
 {
   "name": "@photodock/desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Desktop app: receives photos from the phone and organizes the library.",
   "main": "out/main/index.js",
@@ -9,18 +9,12 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
-  },
-  "dependencies": {
-    "@photodock/shared": "workspace:*",
-    "d3-geo": "^3.1.2",
-    "exifr": "^7.1.3",
-    "fastify": "^5.12.8",
-    "qrcode": "^1.5.4",
-    "topojson-client": "^3.1.0",
-    "world-atlas": "^2.0.2"
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "package": "electron-vite build && electron-builder --publish never",
+    "e2e": "node --test \"e2e/*.e2e.mjs\""
   },
   "devDependencies": {
+    "@photodock/shared": "workspace:*",
     "@types/d3-geo": "^3.1.1",
     "@types/node": "^22.0.0",
     "@types/qrcode": "^1.5.5",
@@ -29,12 +23,23 @@
     "@types/topojson-client": "^3.1.5",
     "@types/topojson-specification": "^1.0.5",
     "@vitejs/plugin-react": "^6.3.1",
-    "electron": "^45.6.1",
+    "d3-geo": "^3.1.2",
+    "electron": "45.6.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "exifr": "^7.1.3",
+    "fastify": "^5.12.8",
+    "playwright-core": "^1.65.2",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "topojson-client": "^3.1.0",
     "typescript": "~6.0.3",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
-  }
+    "vitest": "^5.1.2",
+    "world-atlas": "^2.0.2"
+  },
+  "productName": "PhotoDock",
+  "author": "Alexandru",
+  "license": "MIT"
 }

@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import { mkdirSync } from 'node:fs';
+import { moveLegacyData } from './legacy';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
@@ -25,6 +26,9 @@ let mainWindow: BrowserWindow | null = null;
 // Photos go to the user's Pictures folder; the index lives with the app's own data.
 // Neither is inside the project folder, so nothing personal can end up in Git.
 const libraryRoot = join(app.getPath('pictures'), 'PhotoDock');
+// The same data folder in development and in the installed app.
+app.setPath('userData', join(app.getPath('appData'), 'PhotoDock'));
+moveLegacyData(join(app.getPath('appData'), '@photodock', 'desktop'), app.getPath('userData'));
 mkdirSync(app.getPath('userData'), { recursive: true });
 const database = new LibraryDatabase(join(app.getPath('userData'), 'library.db'));
 const library = new LibraryStore(libraryRoot, database);
