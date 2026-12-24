@@ -2,7 +2,8 @@
  * Transfer protocol: how photos travel from the phone to the computer and how
  * the phone learns that it is safe to delete them.
  *
- * 1. `POST /api/v1/assets/check`  → which files does the computer already have?
+ * 1. `POST /api/v1/assets/check`  → which files does the computer already have, and which ones did
+ *    the user throw away there?
  * 2. `PUT  /api/v1/assets/:sha256` → stream one file; the computer hashes it while
  *    writing and rejects it if the hash does not match the URL.
  * 3. `POST /api/v1/assets/verify` → right before deleting, the computer re-reads each
@@ -36,6 +37,11 @@ export interface CheckResponse {
   ok: true;
   /** Hashes the computer already stores. The phone can skip uploading them. */
   stored: string[];
+  /**
+   * Hashes the user moved to the trash on the computer. The phone must not send them again, and
+   * must not count them as safe on the computer either. Older desktop versions do not send this.
+   */
+  trashed?: string[];
 }
 
 export interface UploadResponse {

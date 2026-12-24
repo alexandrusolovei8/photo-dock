@@ -17,6 +17,7 @@ const hello = { protocol: PROTOCOL_VERSION, deviceName: 'Pixel 8', platform: 'an
 
 let root: string;
 let db: LibraryDatabase;
+let store: LibraryStore;
 let server: ReturnType<typeof buildServer>;
 let onHello: ReturnType<typeof vi.fn<(hello: HelloRequest, address: string) => void>>;
 let onAssetStored: ReturnType<typeof vi.fn<(result: IngestResult) => void>>;
@@ -24,12 +25,13 @@ let onAssetStored: ReturnType<typeof vi.fn<(result: IngestResult) => void>>;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'photodock-server-'));
   db = new LibraryDatabase(join(root, 'test.db'));
+  store = new LibraryStore(join(root, 'library'), db);
   onHello = vi.fn<(hello: HelloRequest, address: string) => void>();
   onAssetStored = vi.fn<(result: IngestResult) => void>();
   server = buildServer({
     token,
     serverName: 'Test PC',
-    library: new LibraryStore(join(root, 'library'), db),
+    library: store,
     onHello,
     onAssetStored,
   });
@@ -155,7 +157,7 @@ describe('transfer', () => {
       headers: auth,
       payload: { sha256s: [hash, other] },
     });
-    expect(check.json()).toEqual({ ok: true, stored: [hash] });
+    expect(check.json()).toEqual({ ok: true, stored: [hash], trashed: [] });
 
     const verify = await server.inject({
       method: 'POST',
@@ -164,6 +166,19 @@ describe('transfer', () => {
       payload: { sha256s: [hash, other] },
     });
     expect(verify.json()).toEqual({ ok: true, verified: [hash], missing: [other] });
+  });
+
+  it('tells the phone which photos were trashed on the computer', async () => {
+    const data = Buffer.from('unwanted');
+    await uploadRequest(data);
+    await store.moveToTrash([sha(data)], async () => {});
+    const check = await server.inject({
+      method: 'POST',
+      url: API_ROUTES.check,
+      headers: auth,
+      payload: { sha256s: [sha(data)] },
+    });
+    expect(check.json()).toEqual({ ok: true, stored: [], trashed: [sha(data)] });
   });
 
   it('rejects a file whose bytes do not match its hash', async () => {

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import type { PairingPayload } from '@photodock/shared';
 import { checkStored, uploadFile, verifyOnComputer } from './api';
 import {
@@ -10,7 +10,14 @@ import {
   type ImportReport,
 } from './core/importer';
 import { formatBytes } from './format';
-import { deleteFromGallery, listGallery, makeHasher, readableFile, requestGalleryAccess } from './gallery';
+import {
+  chooseVisiblePhotos,
+  deleteFromGallery,
+  listGallery,
+  makeHasher,
+  readableFile,
+  requestGalleryAccess,
+} from './gallery';
 import { HashCache } from './hashCache';
 import { Button, colors, text } from './ui';
 
@@ -30,6 +37,8 @@ const RECENTLY_DELETED =
 
 export function ImportPanel({ pairing }: { pairing: PairingPayload }) {
   const [state, setState] = useState<State>({ kind: 'idle' });
+  // The user allowed only some photos: say so, or "everything is safe" would be misleading.
+  const [limited, setLimited] = useState(false);
   const abort = useRef<AbortController | null>(null);
 
   const startImport = useCallback(async () => {
@@ -38,10 +47,12 @@ export function ImportPanel({ pairing }: { pairing: PairingPayload }) {
       setState({ kind: 'error', message: 'PhotoDock needs access to your photos to send them.' });
       return;
     }
+    setLimited(access.limited);
     setState({ kind: 'scanning-gallery' });
     try {
       const [items, cache] = await Promise.all([listGallery(), HashCache.load()]);
-      cache.prune(new Set(items.map((i) => i.id)));
+      // With limited access the other photos are hidden, not gone: keep their hashes.
+      if (!access.limited) cache.prune(new Set(items.map((i) => i.id)));
       const controller = new AbortController();
       abort.current = controller;
       const hash = makeHasher(cache);
@@ -125,6 +136,7 @@ export function ImportPanel({ pairing }: { pairing: PairingPayload }) {
           <View style={styles.track}>
             <View style={[styles.fill, { width: `${Math.round(ratio * 100)}%` }]} />
           </View>
+          {limited && <Text style={text.warning}>Only the photos you allowed are being sent.</Text>}
           <Text style={text.muted}>
             {formatBytes(uploadedBytes)} sent{current ? ` · ${current}` : ''}
           </Text>
@@ -143,6 +155,13 @@ export function ImportPanel({ pairing }: { pairing: PairingPayload }) {
           <Text style={text.muted}>
             {report.sent.toLocaleString()} sent now · {formatBytes(report.bytesOnComputer)} you can free up
           </Text>
+          {report.skippedTrashed > 0 && (
+            <Text style={text.muted}>
+              {report.skippedTrashed.toLocaleString()} skipped because you moved them to the trash on the computer. They
+              stay on this phone.
+            </Text>
+          )}
+          {limited && <LimitedAccess />}
           {report.failed.length > 0 && (
             <Text style={text.error}>
               {report.failed.length} could not be sent. First problem: {report.failed[0]?.message}
@@ -184,8 +203,29 @@ export function ImportPanel({ pairing }: { pairing: PairingPayload }) {
   }
 }
 
+/** Shown when the phone lets the app see only some photos. */
+function LimitedAccess() {
+  const [problem, setProblem] = useState(false);
+  return (
+    <View style={styles.warningBox} accessibilityRole="alert">
+      <Text style={text.warning}>
+        PhotoDock can only see the photos you selected, so the rest of your gallery was not sent. Choose more photos, or
+        allow full access in Settings, and send again.
+      </Text>
+      <Button
+        label="Choose more photos"
+        variant="secondary"
+        onPress={() => void chooseVisiblePhotos().catch(() => setProblem(true))}
+      />
+      <Button label="Open Settings" variant="secondary" onPress={() => void Linking.openSettings()} />
+      {problem && <Text style={text.muted}>This phone cannot open the photo picker here. Use Settings instead.</Text>}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   box: { gap: 12 },
+  warningBox: { gap: 10, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.warning },
   track: { height: 8, borderRadius: 4, backgroundColor: colors.border, overflow: 'hidden' },
   fill: { height: 8, backgroundColor: colors.accent },
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryItem } from '../../shared-types';
 import { alreadySaved, distanceKm, homeOf, suggestEvents } from './events';
+import { makeItem } from './testing';
 
 const H = 3_600_000;
 const T0 = Date.UTC(2024, 6, 12, 9, 0);
@@ -11,19 +12,7 @@ const PARIS = { latitude: 48.86, longitude: 2.35 };
 let counter = 0;
 function photo(at: number, where?: { latitude: number; longitude: number }): LibraryItem {
   const id = (++counter).toString(16).padStart(64, '0');
-  return {
-    sha256: id,
-    relativePath: `x/${id}.jpg`,
-    fileName: `${counter}.jpg`,
-    takenAt: at,
-    size: 1,
-    kind: 'photo',
-    latitude: where?.latitude ?? null,
-    longitude: where?.longitude ?? null,
-    camera: null,
-    decision: null,
-    favorite: false,
-  };
+  return makeItem(id, { takenAt: at, latitude: where?.latitude ?? null, longitude: where?.longitude ?? null });
 }
 const burst = (n: number, start: number, where?: { latitude: number; longitude: number }) =>
   Array.from({ length: n }, (_, i) => photo(start + i * 10 * 60_000, where));

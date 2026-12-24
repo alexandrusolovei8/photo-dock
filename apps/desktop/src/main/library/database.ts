@@ -61,6 +61,19 @@ const MIGRATIONS = [
      PRIMARY KEY (album_id, sha256)
    );
    CREATE INDEX album_assets_sha256 ON album_assets (sha256);`,
+  // Tombstones: photos the user sent to the trash on purpose. The phone may still have them, and
+  // must not send them back on the next import.
+  `CREATE TABLE trashed_hashes (
+     sha256        TEXT PRIMARY KEY,
+     original_name TEXT NOT NULL,
+     trashed_at    INTEGER NOT NULL
+   );`,
+  // How the photo was taken, for the metadata panel.
+  `ALTER TABLE asset_metadata ADD COLUMN lens TEXT;
+   ALTER TABLE asset_metadata ADD COLUMN aperture REAL;
+   ALTER TABLE asset_metadata ADD COLUMN exposure_seconds REAL;
+   ALTER TABLE asset_metadata ADD COLUMN iso INTEGER;
+   ALTER TABLE asset_metadata ADD COLUMN focal_length REAL;`,
 ];
 
 export interface AlbumRow {
@@ -85,14 +98,22 @@ export interface AssetReview {
 }
 
 /** Bump when metadata extraction improves, so existing photos are processed again. */
-export const METADATA_VERSION = 1;
+export const METADATA_VERSION = 2;
 
 export interface AssetMetadata {
   latitude: number | null;
   longitude: number | null;
   camera: string | null;
+  /** Size as displayed, after applying the EXIF orientation. */
   width: number | null;
   height: number | null;
+  lens: string | null;
+  /** The f-number: 1.8 for f/1.8. */
+  aperture: number | null;
+  exposureSeconds: number | null;
+  iso: number | null;
+  /** In millimetres. */
+  focalLength: number | null;
   /** 16 hex characters; see `similar.ts`. */
   dhash: string | null;
 }
@@ -146,8 +167,18 @@ export class LibraryDatabase {
     return sha256s.filter((sha) => statement.get(sha) !== undefined);
   }
 
-  /** Inserts a new asset. Returns false if an asset with the same hash already exists. */
+  /**
+   * Inserts a new asset. Returns false if an asset with the same hash already exists.
+   * Storing a photo again also forgets that it was once trashed.
+   */
   insert(row: AssetRow): boolean {
+    return this.transaction(() => {
+      this.db.prepare('DELETE FROM trashed_hashes WHERE sha256 = ?').run(row.sha256);
+      return this.insertAsset(row);
+    });
+  }
+
+  private insertAsset(row: AssetRow): boolean {
     const result = this.db
       .prepare(
         `INSERT OR IGNORE INTO assets (sha256, relative_path, size, original_name, taken_at, taken_at_source,
@@ -174,6 +205,7 @@ export class LibraryDatabase {
     return this.db
       .prepare(
         `SELECT ${PREFIXED_COLUMNS}, m.latitude, m.longitude, m.camera, m.width, m.height, m.dhash,
+           m.lens, m.aperture, m.exposure_seconds AS exposureSeconds, m.iso, m.focal_length AS focalLength,
            r.decision, r.favorite
          FROM assets a
          LEFT JOIN asset_metadata m ON m.sha256 = a.sha256
@@ -195,16 +227,35 @@ export class LibraryDatabase {
       .all(METADATA_VERSION, limit) as unknown as Pick<AssetRow, 'sha256' | 'relativePath'>[];
   }
 
+  /**
+   * Saves what was read from a photo. A file never changes (its hash is its identity), so a value
+   * read before is kept when a later pass finds nothing, for example because the disk is unplugged.
+   */
   saveMetadata(sha256: string, meta: AssetMetadata): void {
+    const columns = ['latitude', 'longitude', 'camera', 'width', 'height', 'dhash'];
+    columns.push('lens', 'aperture', 'exposure_seconds', 'iso', 'focal_length');
     this.db
       .prepare(
-        `INSERT INTO asset_metadata (sha256, version, latitude, longitude, camera, width, height, dhash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (sha256) DO UPDATE SET version = excluded.version, latitude = excluded.latitude,
-           longitude = excluded.longitude, camera = excluded.camera, width = excluded.width,
-           height = excluded.height, dhash = excluded.dhash`,
+        `INSERT INTO asset_metadata (sha256, version, ${columns.join(', ')})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (sha256) DO UPDATE SET version = excluded.version,
+           ${columns.map((column) => `${column} = COALESCE(excluded.${column}, ${column})`).join(', ')}`,
       )
-      .run(sha256, METADATA_VERSION, meta.latitude, meta.longitude, meta.camera, meta.width, meta.height, meta.dhash);
+      .run(
+        sha256,
+        METADATA_VERSION,
+        meta.latitude,
+        meta.longitude,
+        meta.camera,
+        meta.width,
+        meta.height,
+        meta.dhash,
+        meta.lens,
+        meta.aperture,
+        meta.exposureSeconds,
+        meta.iso,
+        meta.focalLength,
+      );
   }
 
   /**
@@ -313,16 +364,69 @@ export class LibraryDatabase {
     this.db.prepare('DELETE FROM assets WHERE sha256 = ?').run(sha256);
   }
 
+  /** Removes an asset and leaves a tombstone, so the phone does not send it back. */
+  removeAsTrashed(sha256: string, at: number): void {
+    this.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO trashed_hashes (sha256, original_name, trashed_at)
+           SELECT sha256, original_name, ? FROM assets WHERE sha256 = ?`,
+        )
+        .run(at, sha256);
+      this.remove(sha256);
+    });
+  }
+
+  /** Which of these hashes the user sent to the trash. */
+  trashed(sha256s: string[]): string[] {
+    const statement = this.db.prepare('SELECT 1 FROM trashed_hashes WHERE sha256 = ?');
+    return sha256s.filter((sha) => statement.get(sha) !== undefined);
+  }
+
+  /** Forgets every tombstone: trashed photos may be imported again. Returns how many there were. */
+  clearTrashed(): number {
+    return Number(this.db.prepare('DELETE FROM trashed_hashes').run().changes);
+  }
+
+  /** The asset indexed at this path, if any. */
+  ownerOf(relativePath: string): string | undefined {
+    const row = this.db.prepare('SELECT sha256 FROM assets WHERE relative_path = ?').get(relativePath) as
+      | { sha256: string }
+      | undefined;
+    return row?.sha256;
+  }
+
+  /** Points an asset whose file had disappeared at its new copy. Albums and review stay as they were. */
+  relocate(sha256: string, relativePath: string, at: number): void {
+    this.transaction(() => {
+      this.db
+        .prepare('UPDATE assets SET relative_path = ?, verified_at = ? WHERE sha256 = ?')
+        .run(relativePath, at, sha256);
+      // The file may have been missing when its metadata was read: read it again.
+      this.db.prepare('UPDATE asset_metadata SET version = 0 WHERE sha256 = ?').run(sha256);
+    });
+  }
+
+  /** Hash and path of every asset, for checking them against the disk. */
+  paths(): Pick<AssetRow, 'sha256' | 'relativePath'>[] {
+    return this.db.prepare('SELECT sha256, relative_path AS relativePath FROM assets').all() as unknown as Pick<
+      AssetRow,
+      'sha256' | 'relativePath'
+    >[];
+  }
+
   markVerified(sha256: string, at: number): void {
     this.db.prepare('UPDATE assets SET verified_at = ? WHERE sha256 = ?').run(at, sha256);
   }
 
-  summary(): { count: number; totalBytes: number } {
-    const row = this.db.prepare('SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS totalBytes FROM assets').get() as {
-      count: number;
-      totalBytes: number;
-    };
-    return { count: Number(row.count), totalBytes: Number(row.totalBytes) };
+  summary(): { count: number; totalBytes: number; trashedCount: number } {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS totalBytes,
+           (SELECT COUNT(*) FROM trashed_hashes) AS trashedCount FROM assets`,
+      )
+      .get() as { count: number; totalBytes: number; trashedCount: number };
+    return { count: Number(row.count), totalBytes: Number(row.totalBytes), trashedCount: Number(row.trashedCount) };
   }
 
   close(): void {

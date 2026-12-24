@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cameraName, position, readMetadata } from './metadata';
+import { cameraName, displaySize, position, readMetadata } from './metadata';
 
 describe('cameraName', () => {
   it.each([
@@ -33,10 +33,37 @@ describe('position', () => {
   });
 });
 
+describe('displaySize', () => {
+  it.each([
+    ['Horizontal (normal)', 4000, 3000],
+    ['Rotate 90 CW', 3000, 4000],
+    ['Rotate 270 CW', 3000, 4000],
+    ['Rotate 180', 4000, 3000],
+    [6, 3000, 4000],
+    [undefined, 4000, 3000],
+  ])('%s', (orientation, width, height) => {
+    expect(displaySize(4000, 3000, orientation)).toEqual({ width, height });
+  });
+  it('needs both sides', () => {
+    expect(displaySize(4000, null, 1)).toEqual({ width: null, height: null });
+  });
+});
+
 describe('readMetadata', () => {
   it('returns nulls for files without EXIF instead of failing', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'photodock-meta-')), 'note.txt');
     writeFileSync(path, 'not an image');
-    expect(await readMetadata(path)).toEqual({ latitude: null, longitude: null, camera: null, width: null, height: null });
+    expect(await readMetadata(path)).toEqual({
+      latitude: null,
+      longitude: null,
+      camera: null,
+      width: null,
+      height: null,
+      lens: null,
+      aperture: null,
+      exposureSeconds: null,
+      iso: null,
+      focalLength: null,
+    });
   });
 });

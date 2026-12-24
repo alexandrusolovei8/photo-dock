@@ -39,7 +39,7 @@ describe('MetadataIndexer', () => {
       writeFileSync(join(root, `${i}.jpg`), 'x');
       insert(String(i).repeat(64), `${i}.jpg`);
     }
-    const fingerprint = vi.fn(async () => '0f'.repeat(16));
+    const fingerprint = vi.fn(async () => ({ dhash: '0f'.repeat(16), width: 640, height: 480 }));
     const onBatch = vi.fn();
     const indexer = new MetadataIndexer(db, (sha) => join(root, `${sha[0]}.jpg`), fingerprint, onBatch, 2);
 
@@ -47,6 +47,8 @@ describe('MetadataIndexer', () => {
     expect(fingerprint).toHaveBeenCalledTimes(5);
     expect(onBatch).toHaveBeenCalledTimes(3);
     expect(db.list().every((row) => row.dhash === '0f'.repeat(16))).toBe(true);
+    // These files have no EXIF, so the size comes from the decoded picture.
+    expect(db.list()[0]).toMatchObject({ width: 640, height: 480 });
 
     await indexer.run();
     expect(fingerprint).toHaveBeenCalledTimes(5);
@@ -68,7 +70,7 @@ describe('MetadataIndexer', () => {
     const gate = new Promise<void>((resolve) => (release = resolve));
     const fingerprint = vi.fn(async () => {
       await gate;
-      return '0'.repeat(32);
+      return { dhash: '0'.repeat(32), width: null, height: null };
     });
     const indexer = new MetadataIndexer(db, () => join(root, 'a.jpg'), fingerprint);
     const first = indexer.run();

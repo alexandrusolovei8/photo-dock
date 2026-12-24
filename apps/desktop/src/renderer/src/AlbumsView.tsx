@@ -1,21 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { Album, LibraryItem } from '../../shared-types';
 import { alreadySaved, suggestEvents, type SuggestedEvent } from './events';
-import { Viewer } from './LibraryGrid';
+import { count, errorText } from './format';
+import { useStable } from './hooks';
+import { useLibrary } from './library';
+import { Lightbox } from './Lightbox';
 import { countryAt } from './map/world';
+import { Thumb } from './Photo';
+import { PhotoGrid } from './PhotoGrid';
 import { toggled } from './selection';
-
-const thumbUrl = (sha256: string) => `photodock://thumb/${sha256}`;
-
-const errorText = (e: unknown) =>
-  e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e);
+import { Banner, GridSkeleton, View, type Message } from './ui';
 
 type Open = { kind: 'album'; id: number } | { kind: 'event'; key: string } | null;
 
-export function AlbumsView({ items, albums }: { items: LibraryItem[]; albums: Album[] }) {
+export function AlbumsView() {
+  const { items, albums, bySha, status } = useLibrary();
   const [open, setOpen] = useState<Open>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const bySha = useMemo(() => new Map(items.map((item) => [item.sha256, item])), [items]);
+  const [notice, setNotice] = useState<Message | null>(null);
   const events = useMemo(() => suggestEvents(items, { placeOf: countryAt }), [items]);
   const suggestions = useMemo(() => events.filter((event) => !alreadySaved(event, albums)), [events, albums]);
 
@@ -28,13 +29,20 @@ export function AlbumsView({ items, albums }: { items: LibraryItem[]; albums: Al
         event.title,
         event.items.map((item) => item.sha256),
       );
-      setNotice(`Saved “${event.title}” as an album.`);
+      setNotice({ tone: 'success', text: `Saved “${event.title}” as an album.` });
       setOpen({ kind: 'album', id });
     } catch (e) {
-      setNotice(errorText(e));
+      setNotice({ tone: 'danger', text: `Could not save the album. ${errorText(e)}` });
     }
   };
 
+  if (status === 'loading') {
+    return (
+      <View>
+        <GridSkeleton />
+      </View>
+    );
+  }
   if (open?.kind === 'album') {
     const album = albums.find((a) => a.id === open.id);
     if (album) {
@@ -55,32 +63,36 @@ export function AlbumsView({ items, albums }: { items: LibraryItem[]; albums: Al
     const event = events.find((e) => e.key === open.key);
     if (event) {
       return (
-        <section>
-          <div className="toolbar">
-            <h2 className="detail-title">
-              <button type="button" onClick={() => setOpen(null)} aria-label="Back to albums">
-                ←
-              </button>{' '}
-              {event.title} <span className="muted small">{event.items.length} photos</span>
-            </h2>
-            <button type="button" className="primary" onClick={() => void saveEvent(event)}>
-              Save as album
-            </button>
-          </div>
-          <PhotoGrid photos={event.items} />
-        </section>
+        <View
+          bar={
+            <>
+              <h2 className="bar-title">
+                <button type="button" onClick={() => setOpen(null)} aria-label="Back to albums">
+                  ←
+                </button>{' '}
+                {event.title} <span className="muted small">{count(event.items.length, 'photo')}</span>
+              </h2>
+              <button type="button" className="primary" onClick={() => void saveEvent(event)}>
+                Save as album
+              </button>
+            </>
+          }
+        >
+          {notice && <Banner {...notice} onDismiss={() => setNotice(null)} />}
+          <Photos photos={event.items} />
+        </View>
       );
     }
   }
 
   return (
-    <>
-      {notice && <p className="notice">{notice}</p>}
+    <View>
+      {notice && <Banner {...notice} onDismiss={() => setNotice(null)} />}
       <section className="albums-section" aria-labelledby="albums-title">
         <h2 id="albums-title">Albums</h2>
         {albums.length === 0 ? (
           <p className="muted small">
-            No albums yet. Save a suggested event below, or select photos in “All photos” and add them to a new album.
+            No albums yet. Save a suggested event below, or select photos in the library and add them to a new album.
             Albums never copy or move your files.
           </p>
         ) : (
@@ -90,7 +102,7 @@ export function AlbumsView({ items, albums }: { items: LibraryItem[]; albums: Al
                 <Card
                   cover={album.members[0]}
                   title={album.name}
-                  subtitle={`${album.members.length} ${album.members.length === 1 ? 'photo' : 'photos'}`}
+                  subtitle={count(album.members.length, 'photo')}
                   onOpen={() => {
                     setNotice(null);
                     setOpen({ kind: 'album', id: album.id });
@@ -114,7 +126,7 @@ export function AlbumsView({ items, albums }: { items: LibraryItem[]; albums: Al
                 <Card
                   cover={event.items[0]?.sha256}
                   title={event.title}
-                  subtitle={`${event.items.length} photos`}
+                  subtitle={count(event.items.length, 'photo')}
                   onOpen={() => setOpen({ kind: 'event', key: event.key })}
                   action={
                     <button type="button" onClick={() => void saveEvent(event)}>
@@ -127,7 +139,7 @@ export function AlbumsView({ items, albums }: { items: LibraryItem[]; albums: Al
           </ul>
         )}
       </section>
-    </>
+    </View>
   );
 }
 
@@ -147,7 +159,7 @@ function Card({
   return (
     <div className="album-card">
       <button type="button" className="album-cover" onClick={onOpen} title={title}>
-        {cover ? <img src={thumbUrl(cover)} alt="" loading="lazy" /> : <span className="muted">Empty</span>}
+        {cover ? <Thumb sha256={cover} alt="" /> : <span className="muted">Empty</span>}
       </button>
       <div className="album-meta">
         <strong>{title}</strong>
@@ -166,169 +178,173 @@ function AlbumDetail({
 }: {
   album: Album;
   photos: LibraryItem[];
-  notice: string | null;
+  notice: Message | null;
   onBack: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(album.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [selected, setSelected] = useState<Set<string> | null>(null);
-  const [message, setMessage] = useState<string | null>(notice);
+  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  const [message, setMessage] = useState<Message | null>(notice);
 
-  const run = async (work: () => Promise<unknown>, done?: string) => {
+  /** Returns whether it worked, so a form can stay open when it did not. */
+  const run = async (work: () => Promise<unknown>, done?: string): Promise<boolean> => {
     try {
       await work();
-      setMessage(done ?? null);
+      setMessage(done ? { tone: 'success', text: done } : null);
+      return true;
     } catch (e) {
-      setMessage(errorText(e));
+      setMessage({ tone: 'danger', text: errorText(e) });
+      return false;
     }
   };
+  const rename = () =>
+    void run(() => window.photodock.renameAlbum(album.id, name)).then((saved) => saved && setRenaming(false));
 
   return (
-    <section>
-      <div className="toolbar">
-        <h2 className="detail-title">
-          <button type="button" onClick={onBack} aria-label="Back to albums">
-            ←
-          </button>{' '}
-          {renaming ? (
-            <input
-              value={name}
-              autoFocus
-              maxLength={80}
-              aria-label="Album name"
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void run(() => window.photodock.renameAlbum(album.id, name)).then(() => setRenaming(false));
-                if (e.key === 'Escape') setRenaming(false);
-              }}
-            />
-          ) : (
-            album.name
-          )}{' '}
-          <span className="muted small">
-            {photos.length} {photos.length === 1 ? 'photo' : 'photos'}
-          </span>
-        </h2>
-        <span className="actions">
-          {selected ? (
-            <>
-              <span className="muted small">{selected.size} selected</span>
-              <button
-                type="button"
-                disabled={selected.size === 0}
-                onClick={() =>
-                  void run(
-                    () => window.photodock.removeFromAlbum(album.id, [...selected]),
-                    `Removed ${selected.size} from the album. The photos are still in your library.`,
-                  ).then(() => setSelected(null))
-                }
-              >
-                Remove from album
-              </button>
-              <button type="button" onClick={() => setSelected(null)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" onClick={() => setSelected(new Set())} disabled={photos.length === 0}>
-                Select
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={photos.length === 0 || exporting}
-                onClick={() => {
-                  setExporting(true);
-                  setMessage(null);
-                  window.photodock
-                    .exportAlbum(album.id)
-                    .then((result) => {
-                      if (!result) return;
-                      setMessage(
-                        `Copied ${result.copied} ${result.copied === 1 ? 'photo' : 'photos'} to ${result.folder}` +
-                          (result.failed > 0 ? `. ${result.failed} could not be copied.` : '.'),
-                      );
-                    })
-                    .catch((e: unknown) => setMessage(errorText(e)))
-                    .finally(() => setExporting(false));
+    <View
+      bar={
+        <>
+          <h2 className="bar-title">
+            <button type="button" onClick={onBack} aria-label="Back to albums">
+              ←
+            </button>{' '}
+            {renaming ? (
+              <input
+                value={name}
+                autoFocus
+                maxLength={80}
+                aria-label="Album name"
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') rename();
+                  if (e.key === 'Escape') setRenaming(false);
                 }}
-              >
-                {exporting ? 'Exporting…' : 'Export to folder'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setName(album.name);
-                  setRenaming(!renaming);
-                }}
-              >
-                Rename
-              </button>
-              {confirmDelete ? (
+              />
+            ) : (
+              album.name
+            )}{' '}
+            <span className="muted small">{count(photos.length, 'photo')}</span>
+          </h2>
+          <span className="actions">
+            {selected ? (
+              <>
+                <span className="muted small">{selected.size} selected</span>
                 <button
                   type="button"
-                  className="danger"
-                  onClick={() => void run(() => window.photodock.deleteAlbum(album.id)).then(onBack)}
+                  disabled={selected.size === 0}
+                  onClick={() =>
+                    void run(
+                      () => window.photodock.removeFromAlbum(album.id, [...selected]),
+                      `Removed ${selected.size} from the album. The photos are still in your library.`,
+                    ).then((removed) => removed && setSelected(null))
+                  }
                 >
-                  Delete album (photos stay)
+                  Remove from album
                 </button>
-              ) : (
-                <button type="button" onClick={() => setConfirmDelete(true)}>
-                  Delete album
+                <button type="button" onClick={() => setSelected(null)}>
+                  Cancel
                 </button>
-              )}
-            </>
-          )}
-        </span>
-      </div>
-      {message && <p className="notice">{message}</p>}
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => setSelected(new Set())} disabled={photos.length === 0}>
+                  Select
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={photos.length === 0 || exporting}
+                  onClick={() => {
+                    setExporting(true);
+                    setMessage(null);
+                    window.photodock
+                      .exportAlbum(album.id)
+                      .then((result) => {
+                        if (!result) return;
+                        setMessage(
+                          result.failed > 0
+                            ? {
+                                tone: 'danger',
+                                text: `${count(result.failed, 'photo')} could not be copied. ${result.copied} are in ${result.folder}.`,
+                              }
+                            : { tone: 'success', text: `Copied ${count(result.copied, 'photo')} to ${result.folder}.` },
+                        );
+                      })
+                      .catch((e: unknown) => setMessage({ tone: 'danger', text: errorText(e) }))
+                      .finally(() => setExporting(false));
+                  }}
+                >
+                  {exporting ? 'Exporting…' : 'Export to folder'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setName(album.name);
+                    setRenaming(!renaming);
+                  }}
+                >
+                  Rename
+                </button>
+                {confirmDelete ? (
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => void run(() => window.photodock.deleteAlbum(album.id)).then((deleted) => deleted && onBack())}
+                  >
+                    Delete album (photos stay)
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDelete(true)}>
+                    Delete album
+                  </button>
+                )}
+              </>
+            )}
+          </span>
+        </>
+      }
+    >
+      {message && <Banner {...message} onDismiss={() => setMessage(null)} />}
       {photos.length === 0 ? (
-        <p className="muted">This album is empty. Add photos from “All photos” with Select.</p>
+        <p className="muted">This album is empty. Select photos in the library to add them.</p>
       ) : (
-        <PhotoGrid
+        <Photos
           photos={photos}
-          selected={selected ?? undefined}
-          onToggle={(sha) => setSelected((current) => current && toggled(current, sha))}
+          selected={selected}
+          onSelect={(item) => setSelected((current) => toggled(current ?? new Set(), item.sha256))}
         />
       )}
-    </section>
+    </View>
   );
 }
 
-/** A plain grid: opens the viewer, or toggles selection when `selected` is given. */
-export function PhotoGrid({
+/** A grid of photos with its own viewer. */
+function Photos({
   photos,
-  selected,
-  onToggle,
+  selected = null,
+  onSelect,
 }: {
   photos: LibraryItem[];
-  selected?: Set<string>;
-  onToggle?: (sha256: string) => void;
+  selected?: ReadonlySet<string> | null;
+  onSelect?: (item: LibraryItem) => void;
 }) {
-  const [viewing, setViewing] = useState<LibraryItem | null>(null);
+  const { toggleFavorite } = useLibrary();
+  const [open, setOpen] = useState<string | null>(null);
+  const show = useCallback((item: LibraryItem) => setOpen(item.sha256), []);
+  const favorite = useStable(toggleFavorite);
+  const select = useStable((item: LibraryItem) => onSelect?.(item));
   return (
     <>
-      <ul className="grid">
-        {photos.map((item) => (
-          <li key={item.sha256}>
-            <button
-              type="button"
-              className={`tile${selected?.has(item.sha256) ? ' selected' : ''}`}
-              aria-pressed={selected ? selected.has(item.sha256) : undefined}
-              onClick={() => (selected && onToggle ? onToggle(item.sha256) : setViewing(item))}
-              title={item.fileName}
-            >
-              <img src={thumbUrl(item.sha256)} alt={item.fileName} loading="lazy" decoding="async" />
-              {item.kind === 'video' && <span className="badge">Video</span>}
-              {item.favorite && <span className="star">★</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {viewing && <Viewer item={viewing} onClose={() => setViewing(null)} />}
+      <PhotoGrid
+        photos={photos}
+        selected={selected}
+        onOpen={show}
+        onFavorite={favorite}
+        onSelect={onSelect ? select : undefined}
+      />
+      {open && <Lightbox photos={photos} start={open} onClose={() => setOpen(null)} />}
     </>
   );
 }
