@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LibraryDatabase } from './database';
+import { LibraryDatabase, type AssetMetadata } from './database';
 import { HashMismatchError, LibraryStore } from './store';
 
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -26,6 +26,20 @@ afterEach(async () => {
   db.close();
   await rm(root, { recursive: true, force: true });
 });
+
+const noMetadata: AssetMetadata = {
+  latitude: null,
+  longitude: null,
+  camera: null,
+  width: null,
+  height: null,
+  lens: null,
+  aperture: null,
+  exposureSeconds: null,
+  iso: null,
+  focalLength: null,
+  dhash: null,
+};
 
 function upload(data: Buffer, fileName = 'IMG_0001.jpg', overrides: { sha256?: string } = {}) {
   return store.ingest(Readable.from([data]), {
@@ -59,7 +73,7 @@ describe('LibraryStore.ingest', () => {
     await upload(data, 'first.jpg');
     const second = await upload(data, 'renamed.jpg');
     expect(second).toMatchObject({ status: 'duplicate', relativePath: '2024/07/first.jpg' });
-    expect(db.summary()).toEqual({ count: 1, totalBytes: data.length });
+    expect(db.summary()).toEqual({ count: 1, totalBytes: data.length, trashedCount: 0 });
   });
 
   it('keeps different photos that share a file name', async () => {
@@ -113,7 +127,7 @@ describe('LibraryDatabase', () => {
     const path = join(root, 'reopen.db');
     new LibraryDatabase(path).close();
     const again = new LibraryDatabase(path);
-    expect(again.summary()).toEqual({ count: 0, totalBytes: 0 });
+    expect(again.summary()).toEqual({ count: 0, totalBytes: 0, trashedCount: 0 });
     again.close();
   });
 });
@@ -123,12 +137,127 @@ describe('LibraryStore.moveToTrash', () => {
     const data = Buffer.from('to trash');
     await upload(data, 'old.jpg');
     const trashed: string[] = [];
-    const removed = await store.moveToTrash([sha(data), 'f'.repeat(64)], async (path) => {
+    const result = await store.moveToTrash([sha(data), 'f'.repeat(64)], async (path) => {
       trashed.push(path);
     });
-    expect(removed).toEqual([sha(data)]);
+    expect(result).toEqual({ removed: [sha(data)], failed: [] });
     expect(trashed).toEqual([join(root, 'library', '2024', '07', 'old.jpg')]);
     expect(db.get(sha(data))).toBeUndefined();
+  });
+
+  it('keeps going when one file cannot be moved, and leaves that one in the library', async () => {
+    const locked = Buffer.from('locked');
+    const free = Buffer.from('free');
+    await upload(locked, 'locked.jpg');
+    await upload(free, 'free.jpg');
+    const result = await store.moveToTrash([sha(locked), sha(free)], async (path) => {
+      if (path.endsWith('locked.jpg')) throw new Error('in use');
+    });
+    expect(result).toEqual({ removed: [sha(free)], failed: [sha(locked)] });
+    expect(store.list().map((item) => item.fileName)).toEqual(['locked.jpg']);
+    expect(await store.check([sha(locked)])).toEqual({ stored: [sha(locked)], trashed: [] });
+  });
+});
+
+describe('trash tombstones', () => {
+  const trash = async (path: string) => rmSync(path);
+
+  it('tells the phone not to send a trashed photo again, without claiming it is stored', async () => {
+    const data = Buffer.from('trashed on purpose');
+    await upload(data);
+    await store.moveToTrash([sha(data)], trash);
+    expect(await store.check([sha(data), 'f'.repeat(64)])).toEqual({ stored: [], trashed: [sha(data)] });
+    // The phone must never delete its copy of a photo the computer threw away.
+    expect(await store.verify([sha(data)])).toEqual({ verified: [], missing: [sha(data)] });
+    expect(store.summary().trashedCount).toBe(1);
+  });
+
+  it('survives restarting the app', async () => {
+    const data = Buffer.from('trashed');
+    await upload(data);
+    await store.moveToTrash([sha(data)], trash);
+    const reopened = new LibraryDatabase(join(root, 'test.db'));
+    expect(reopened.trashed([sha(data)])).toEqual([sha(data)]);
+    reopened.close();
+  });
+
+  it('forgets the tombstone when the user allows it, or when the photo is stored again', async () => {
+    const a = Buffer.from('a');
+    const b = Buffer.from('b');
+    await upload(a, 'a.jpg');
+    await upload(b, 'b.jpg');
+    await store.moveToTrash([sha(a), sha(b)], trash);
+    expect(await upload(a, 'a.jpg')).toMatchObject({ status: 'stored' });
+    expect((await store.check([sha(a), sha(b)])).trashed).toEqual([sha(b)]);
+    expect(store.allowTrashedAgain()).toBe(1);
+    expect((await store.check([sha(b)])).trashed).toEqual([]);
+  });
+});
+
+describe('files deleted outside the app', () => {
+  const fileOf = (name: string) => join(root, 'library', '2024', '07', name);
+
+  it('asks the phone for them again and keeps their albums and review', async () => {
+    const data = Buffer.from('deleted in the file explorer');
+    await upload(data, 'a.jpg');
+    const album = store.createAlbum('Trip', [sha(data)]);
+    store.setReview([sha(data)], { favorite: true });
+    rmSync(fileOf('a.jpg'));
+
+    expect(await store.check([sha(data)])).toEqual({ stored: [], trashed: [] });
+    expect(await upload(data, 'a.jpg')).toEqual({ sha256: sha(data), status: 'stored', relativePath: '2024/07/a.jpg' });
+    expect(readFileSync(fileOf('a.jpg'))).toEqual(data);
+    expect((await store.verify([sha(data)])).verified).toEqual([sha(data)]);
+    expect(store.list()[0]).toMatchObject({ favorite: true });
+    expect(store.listAlbums()[0]).toMatchObject({ id: album, members: [sha(data)] });
+  });
+
+  it('does not give their path to a different photo', async () => {
+    const gone = Buffer.from('gone');
+    const other = Buffer.from('other');
+    await upload(gone, 'IMG.jpg');
+    rmSync(fileOf('IMG.jpg'));
+    expect(await upload(other, 'IMG.jpg')).toMatchObject({ status: 'stored', relativePath: '2024/07/IMG (1).jpg' });
+    expect(store.summary().count).toBe(2);
+  });
+
+  it('finds them with a rescan and forgets only the ones that are really gone', async () => {
+    const gone = Buffer.from('gone');
+    const here = Buffer.from('here');
+    await upload(gone, 'gone.jpg');
+    await upload(here, 'here.jpg');
+    rmSync(fileOf('gone.jpg'));
+    expect(await store.rescan()).toEqual({ checked: 2, missing: [sha(gone)] });
+    expect(store.summary().count).toBe(2); // Looking changes nothing.
+    expect(await store.forgetMissing([sha(gone), sha(here)])).toEqual([sha(gone)]);
+    expect(existsSync(fileOf('here.jpg'))).toBe(true);
+    // Not trashed from the app, so the phone may send it again.
+    expect(await store.check([sha(gone)])).toEqual({ stored: [], trashed: [] });
+  });
+
+  it('refuses to clean up while the whole library folder is unavailable', async () => {
+    const data = Buffer.from('on an external drive');
+    await upload(data);
+    renameSync(join(root, 'library'), join(root, 'unplugged'));
+    await expect(store.rescan()).rejects.toThrow(/not available/);
+    await expect(store.forgetMissing([sha(data)])).rejects.toThrow(/not available/);
+    expect(store.summary().count).toBe(1);
+  });
+
+  it('has nothing to complain about in a brand-new library', async () => {
+    expect(await store.rescan()).toEqual({ checked: 0, missing: [] });
+  });
+});
+
+describe('photo metadata', () => {
+  it('reaches the UI, and a later pass that finds nothing does not erase it', async () => {
+    const data = Buffer.from('with exif');
+    await upload(data);
+    const known = { camera: 'Pixel 8', width: 3000, height: 4000, lens: '6.9mm', aperture: 1.7, exposureSeconds: 0.004, iso: 64, focalLength: 6.9 };
+    db.saveMetadata(sha(data), { ...noMetadata, ...known });
+    expect(store.list()[0]).toMatchObject(known);
+    db.saveMetadata(sha(data), noMetadata);
+    expect(store.list()[0]).toMatchObject(known);
   });
 });
 
@@ -138,7 +267,7 @@ describe('LibraryStore.similarGroups', () => {
     const b = Buffer.from('b');
     const c = Buffer.from('c');
     for (const [data, name] of [[a, 'a.jpg'], [b, 'b.jpg'], [c, 'c.jpg']] as const) await upload(data, name);
-    const meta = { latitude: null, longitude: null, camera: null, width: null, height: null };
+    const meta = noMetadata;
     db.saveMetadata(sha(a), { ...meta, dhash: '0'.repeat(32) });
     db.saveMetadata(sha(b), { ...meta, dhash: '0'.repeat(31) + '1' });
     db.saveMetadata(sha(c), { ...meta, dhash: 'f'.repeat(32) });

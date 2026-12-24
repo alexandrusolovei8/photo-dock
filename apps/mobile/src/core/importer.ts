@@ -21,8 +21,8 @@ export interface HashedItem {
 
 export interface ImportDeps {
   hash(item: GalleryItem): Promise<HashedItem>;
-  /** Which of these hashes the computer already has. */
-  checkStored(sha256s: string[]): Promise<string[]>;
+  /** Which of these hashes the computer already has, and which ones the user trashed there. */
+  checkStored(sha256s: string[]): Promise<{ stored: string[]; trashed: string[] }>;
   upload(item: GalleryItem, hashed: HashedItem): Promise<'stored' | 'duplicate'>;
 }
 
@@ -47,6 +47,8 @@ export interface ImportReport {
   sent: number;
   /** Bytes the phone could free by deleting everything in `onComputer`. */
   bytesOnComputer: number;
+  /** Items not sent because the user moved them to the trash on the computer. Never deletable. */
+  skippedTrashed: number;
   failed: ImportFailure[];
   cancelled: boolean;
 }
@@ -87,7 +89,7 @@ export async function runImport(
   deps: ImportDeps,
   { onProgress, signal, batchSize = 25, concurrency = 3 }: ImportOptions = {},
 ): Promise<ImportReport> {
-  const report: ImportReport = { onComputer: new Map(), sent: 0, bytesOnComputer: 0, failed: [], cancelled: false };
+  const report: ImportReport = { onComputer: new Map(), sent: 0, bytesOnComputer: 0, skippedTrashed: 0, failed: [], cancelled: false };
   const progress: ImportProgress = { total: items.length, done: 0, uploadedBytes: 0 };
   const emit = (current?: string) => onProgress?.({ ...progress, current });
   const size = Math.max(1, Math.min(batchSize, MAX_BATCH));
@@ -117,8 +119,11 @@ export async function runImport(
     });
 
     let stored: Set<string>;
+    let trashed: Set<string>;
     try {
-      stored = new Set(await deps.checkStored([...new Set(hashed.map((h) => h.hashed.sha256))]));
+      const answer = await deps.checkStored([...new Set(hashed.map((h) => h.hashed.sha256))]);
+      stored = new Set(answer.stored);
+      trashed = new Set(answer.trashed);
     } catch (error) {
       // Without the computer there is nothing else to do in this run.
       for (const { item } of hashed) fail(item, error);
@@ -132,6 +137,13 @@ export async function runImport(
 
     await forEachLimited([...bySha.values()], limit, aborted, async (copies) => {
       const first = copies[0]!;
+      if (trashed.has(first.hashed.sha256)) {
+        // Thrown away on purpose. It is not on the computer, so it must not reach `onComputer`.
+        report.skippedTrashed += copies.length;
+        progress.done += copies.length;
+        emit();
+        return;
+      }
       if (!stored.has(first.hashed.sha256)) {
         emit(first.item.fileName);
         try {

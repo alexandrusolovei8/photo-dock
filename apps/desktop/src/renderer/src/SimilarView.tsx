@@ -1,25 +1,60 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import type { LibraryItem } from '../../shared-types';
-import { formatBytes } from './format';
-import { bestOf, toRemove } from './similarPicks';
+import { CompareDialog } from './CompareDialog';
+import { count, errorText, formatBytes } from './format';
+import { CompareIcon, ZoomInIcon } from './icons';
+import { useLibrary } from './library';
+import { Lightbox } from './Lightbox';
+import { Tile } from './PhotoGrid';
+import {
+  choose,
+  cleanUpAll,
+  keptIn,
+  protectionOf,
+  selectionKey,
+  toRemove,
+  type KeepChoices,
+  type Protection,
+} from './similarPicks';
+import { Banner, Empty, GridSkeleton, View, type Message } from './ui';
 
-const thumbUrl = (sha256: string) => `photodock://thumb/${sha256}`;
+const PROTECTION: Record<Protection, string> = { favorite: 'Favorite', kept: 'Kept in Review', album: 'In an album' };
 
-export function SimilarView({ items, version }: { items: LibraryItem[]; version: number }) {
+/**
+ * Groups of photos that look alike. `choices` belongs to the app and is keyed by photo, so what the
+ * user picked survives new photos arriving, other groups being cleaned up and switching tabs.
+ */
+export function SimilarView({
+  choices,
+  onChoices,
+}: {
+  choices: KeepChoices;
+  onChoices: Dispatch<SetStateAction<KeepChoices>>;
+}) {
+  const { bySha, inAlbums, version } = useLibrary();
   const [groups, setGroups] = useState<string[][] | null>(null);
-  const [keep, setKeep] = useState<Map<number, Set<string>>>(new Map());
-  const [confirming, setConfirming] = useState<number | 'all' | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  /** The exact photos waiting for confirmation; anything else on screen cancels it. */
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [comparing, setComparing] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ photos: LibraryItem[]; start: string } | null>(null);
 
   useEffect(() => {
-    void window.photodock.findSimilar().then((next) => {
-      setGroups(next);
-      setKeep(new Map());
-      setConfirming(null);
-    });
+    let current = true;
+    window.photodock
+      .findSimilar()
+      .then((next) => current && setGroups(next))
+      .catch((error: unknown) => {
+        if (!current) return;
+        setGroups((previous) => previous ?? []);
+        setMessage({ tone: 'danger', text: `Could not look for similar photos. ${errorText(error)}` });
+      });
+    return () => {
+      current = false;
+    };
   }, [version]);
 
-  const bySha = useMemo(() => new Map(items.map((item) => [item.sha256, item])), [items]);
   const resolved = useMemo(
     () =>
       (groups ?? [])
@@ -27,89 +62,179 @@ export function SimilarView({ items, version }: { items: LibraryItem[]; version:
         .filter((group) => group.length > 1),
     [groups, bySha],
   );
+  const victims = useMemo(() => cleanUpAll(resolved, choices, inAlbums), [resolved, choices, inAlbums]);
 
-  const keptIn = (index: number, group: LibraryItem[]) =>
-    keep.get(index) ?? new Set(bestOf(group) ? [bestOf(group)!.sha256] : []);
+  const change = (group: LibraryItem[], changes: Record<string, boolean>) =>
+    onChoices((current) => choose(group, current, inAlbums, changes));
 
-  const toggle = (index: number, group: LibraryItem[], sha: string) => {
-    const next = new Set(keptIn(index, group));
-    if (next.has(sha)) next.delete(sha);
-    else next.add(sha);
-    setKeep(new Map(keep).set(index, next));
-    setConfirming(null);
+  const trash = async (photos: LibraryItem[]) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { trashed, failed } = await window.photodock.moveToTrash(photos.map((item) => item.sha256));
+      setMessage(
+        failed > 0
+          ? {
+              tone: 'danger',
+              text: `${count(failed, 'photo')} could not be moved to the trash and ${failed === 1 ? 'stays' : 'stay'} in the library. ${count(trashed, 'photo')} moved.`,
+            }
+          : { tone: 'success', text: `Moved ${count(trashed, 'photo')} to the trash. You can restore them from there.` },
+      );
+    } catch (error) {
+      setMessage({ tone: 'danger', text: `Could not move the photos to the trash. ${errorText(error)}` });
+    } finally {
+      setBusy(false);
+      setConfirming(null);
+    }
   };
 
-  const trash = async (victims: LibraryItem[]) => {
-    const { trashed } = await window.photodock.moveToTrash(victims.map((v) => v.sha256));
-    setMessage(`Moved ${trashed} ${trashed === 1 ? 'item' : 'items'} to the trash. You can restore them from there.`);
-  };
+  const banner = message && <Banner {...message} onDismiss={() => setMessage(null)} />;
 
-  if (groups === null) return <p className="muted">Looking for similar photos…</p>;
+  if (groups === null) {
+    return (
+      <View bar={<p className="bar-title">Looking for similar photos…</p>}>
+        <GridSkeleton />
+      </View>
+    );
+  }
   if (resolved.length === 0) {
     return (
-      <div className="empty">
-        <h2>No similar photos found</h2>
-        <p className="muted">New photos are checked in the background after they arrive.</p>
-      </div>
+      <View>
+        {banner}
+        <Empty title="No similar photos found">
+          <p className="muted">New photos are checked in the background after they arrive.</p>
+        </Empty>
+      </View>
     );
   }
 
-  const allVictims = resolved.flatMap((group, index) => toRemove(group, keptIn(index, group)));
-  const allBytes = allVictims.reduce((sum, item) => sum + item.size, 0);
+  const compared = comparing ? resolved.find((group) => group.some((item) => item.sha256 === comparing)) : undefined;
+  const allBytes = victims.reduce((sum, item) => sum + item.size, 0);
 
   return (
-    <>
-      <div className="toolbar">
-        <p>
-          <strong>{resolved.length}</strong> {resolved.length === 1 ? 'group' : 'groups'} of similar photos. The highlighted photo in each group is kept;
-          click a photo to keep or discard it.
-        </p>
-        {allVictims.length > 0 &&
-          (confirming === 'all' ? (
-            <button type="button" className="danger" onClick={() => void trash(allVictims)}>
-              Confirm: move {allVictims.length} to the trash
-            </button>
-          ) : (
-            <button type="button" onClick={() => setConfirming('all')}>
-              Clean up all ({formatBytes(allBytes)})
-            </button>
-          ))}
-      </div>
-      {message && <p className="notice">{message}</p>}
-      {resolved.map((group, index) => {
-        const kept = keptIn(index, group);
-        const victims = toRemove(group, kept);
+    <View
+      bar={
+        <>
+          <p className="bar-title">
+            <strong>{count(resolved.length, 'group')}</strong>{' '}
+            <span className="muted">Outlined photos stay. Click a photo to change that.</span>
+          </p>
+          {victims.length > 0 && (
+            <TrashButton
+              photos={victims}
+              label={`Clean up all (${formatBytes(allBytes)})`}
+              title="Favorites, photos you kept and photos in albums are never included"
+              confirming={confirming}
+              busy={busy}
+              onConfirming={setConfirming}
+              onTrash={trash}
+            />
+          )}
+        </>
+      }
+    >
+      {banner}
+      {resolved.map((group) => {
+        const kept = keptIn(group, choices, inAlbums);
+        const removed = toRemove(group, kept);
         return (
-          <section key={group[0]!.sha256} className="similar-group">
+          <section key={group[0]!.sha256} className="similar-group" aria-label={`${group.length} similar photos`}>
             <ul className="grid">
-              {group.map((item) => (
-                <li key={item.sha256}>
-                  <button
-                    type="button"
-                    className={`tile ${kept.has(item.sha256) ? 'kept' : 'discarded'}`}
-                    aria-pressed={kept.has(item.sha256)}
-                    onClick={() => toggle(index, group, item.sha256)}
+              {group.map((item) => {
+                const keeping = kept.has(item.sha256);
+                const protection = protectionOf(item, inAlbums);
+                return (
+                  <Tile
+                    key={item.sha256}
+                    item={item}
+                    className={keeping ? 'kept' : 'discarded'}
+                    pressed={keeping}
                     title={`${item.fileName} · ${formatBytes(item.size)}`}
+                    onClick={() => {
+                      change(group, { [item.sha256]: !keeping });
+                      setConfirming(null);
+                    }}
                   >
-                    <img src={thumbUrl(item.sha256)} alt={item.fileName} loading="lazy" />
-                    <span className="badge">{kept.has(item.sha256) ? 'Keep' : formatBytes(item.size)}</span>
-                  </button>
-                </li>
-              ))}
+                    <button
+                      type="button"
+                      className="tile-cue"
+                      aria-label={`View ${item.fileName}`}
+                      onClick={() => setOpen({ photos: group, start: item.sha256 })}
+                    >
+                      <ZoomInIcon />
+                    </button>
+                    {protection && <span className="badge protection">{PROTECTION[protection]}</span>}
+                    <span className="badge">{keeping ? 'Keep' : formatBytes(item.size)}</span>
+                  </Tile>
+                );
+              })}
             </ul>
-            {victims.length > 0 &&
-              (confirming === index ? (
-                <button type="button" className="danger" onClick={() => void trash(victims)}>
-                  Confirm: move {victims.length} to the trash
-                </button>
-              ) : (
-                <button type="button" onClick={() => setConfirming(index)}>
-                  Move {victims.length} to the trash
-                </button>
-              ))}
+            <div className="actions">
+              <button type="button" onClick={() => setComparing(group[0]!.sha256)}>
+                <CompareIcon /> Compare
+              </button>
+              {removed.length > 0 && (
+                <TrashButton
+                  photos={removed}
+                  label={`Move ${removed.length} to the trash`}
+                  confirming={confirming}
+                  busy={busy}
+                  onConfirming={setConfirming}
+                  onTrash={trash}
+                />
+              )}
+              {kept.size === 0 && <span className="danger-text small">Nothing in this group is kept.</span>}
+            </div>
           </section>
         );
       })}
-    </>
+      {compared && (
+        <CompareDialog
+          group={compared}
+          kept={keptIn(compared, choices, inAlbums)}
+          onChoose={(changes) => change(compared, changes)}
+          onClose={() => setComparing(null)}
+        />
+      )}
+      {open && <Lightbox {...open} onClose={() => setOpen(null)} />}
+    </View>
+  );
+}
+
+/** Asks once more before moving photos, and forgets the question if the photos change meanwhile. */
+function TrashButton({
+  photos,
+  label,
+  title,
+  confirming,
+  busy,
+  onConfirming,
+  onTrash,
+}: {
+  photos: LibraryItem[];
+  label: string;
+  title?: string;
+  confirming: string | null;
+  busy: boolean;
+  onConfirming: (key: string | null) => void;
+  onTrash: (photos: LibraryItem[]) => Promise<void>;
+}) {
+  const key = `${label}:${selectionKey(photos)}`;
+  if (confirming !== key) {
+    return (
+      <button type="button" title={title} disabled={busy} onClick={() => onConfirming(key)}>
+        {label}
+      </button>
+    );
+  }
+  return (
+    <span className="actions">
+      <button type="button" disabled={busy} onClick={() => onConfirming(null)}>
+        Cancel
+      </button>
+      <button type="button" className="danger" disabled={busy} onClick={() => void onTrash(photos)}>
+        {busy ? 'Moving…' : `Confirm: move ${photos.length} to the trash`}
+      </button>
+    </span>
   );
 }

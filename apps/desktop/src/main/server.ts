@@ -17,7 +17,7 @@ import {
   type VerifyResponse,
 } from '@photodock/shared';
 import { isLocalAddress } from './network';
-import { HashMismatchError, type IngestMeta, type IngestResult, type VerifyResult } from './library/store';
+import { HashMismatchError, type CheckResult, type IngestMeta, type IngestResult, type VerifyResult } from './library/store';
 
 /** Random URL-safe token (base64url, 32 bytes). */
 export function createToken(): string {
@@ -33,7 +33,7 @@ function sameToken(expected: string, received: string | undefined): boolean {
 
 /** What the server needs from the library. `LibraryStore` implements it. */
 export interface Library {
-  existing(sha256s: string[]): string[];
+  check(sha256s: string[]): Promise<CheckResult>;
   ingest(source: Readable, meta: IngestMeta): Promise<IngestResult>;
   verify(sha256s: string[]): Promise<VerifyResult>;
 }
@@ -123,7 +123,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
   server.post(API_ROUTES.check, async (request, reply): Promise<CheckResponse | ErrorResponse> => {
     const parsed = parseHashList(request.body);
     if (!parsed.ok) return fail(reply, 400, 'bad_request', parsed.message);
-    return { ok: true, stored: options.library.existing(parsed.value) };
+    return { ok: true, ...(await options.library.check(parsed.value)) };
   });
 
   server.post(API_ROUTES.verify, async (request, reply): Promise<VerifyResponse | ErrorResponse> => {

@@ -9,6 +9,7 @@ export const colors = {
   accent: '#4f7cff',
   success: '#7ee2a8',
   danger: '#ff8a80',
+  warning: '#ffd166',
 };
 
 export function Button({
@@ -44,6 +45,7 @@ export const text = StyleSheet.create({
   body: { color: colors.text, fontSize: 16, lineHeight: 22 },
   muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
   success: { color: colors.success, fontSize: 18, fontWeight: '600' },
+  warning: { color: colors.warning, fontSize: 14, lineHeight: 20 },
   error: { color: colors.danger, fontSize: 16, lineHeight: 22 },
   big: { color: colors.text, fontSize: 28, fontWeight: '700' },
 });

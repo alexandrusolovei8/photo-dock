@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Album } from '../../shared-types';
+import { count as countOf, errorText } from './format';
 
 const NEW = 'new';
 
@@ -25,14 +26,14 @@ export function AlbumPicker({
     try {
       if (target === NEW) {
         await window.photodock.createAlbum(name, sha256s);
-        onDone(`Created “${name.trim()}” with ${count} ${count === 1 ? 'photo' : 'photos'}.`);
+        onDone(`Created “${name.trim()}” with ${countOf(count, 'photo')}.`);
       } else {
         const album = albums.find((a) => String(a.id) === target);
         await window.photodock.addToAlbum(Number(target), sha256s);
-        onDone(`Added ${count} ${count === 1 ? 'photo' : 'photos'} to “${album?.name ?? 'album'}”.`);
+        onDone(`Added ${countOf(count, 'photo')} to “${album?.name ?? 'album'}”.`);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e));
+      setError(errorText(e));
     }
   };
 
@@ -59,7 +60,7 @@ export function AlbumPicker({
       <button type="button" className="primary" disabled={count === 0 || (target === NEW && !name.trim())} onClick={() => void add()}>
         Add {count > 0 ? count : ''} to album
       </button>
-      {error && <span className="error small">{error}</span>}
+      {error && <span className="danger-text small" role="alert">{error}</span>}
     </span>
   );
 }

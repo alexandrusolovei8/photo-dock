@@ -1,7 +1,28 @@
 import type { AssetMetadata, LibraryDatabase } from './database';
 import { readMetadata } from './metadata';
 
-export type Fingerprinter = (path: string) => Promise<string | null>;
+/** What decoding the picture tells us: its visual fingerprint and, when known, its real size. */
+export interface VisualInfo {
+  dhash: string;
+  width: number | null;
+  height: number | null;
+}
+
+export type Fingerprinter = (path: string) => Promise<VisualInfo | null>;
+
+const NOTHING: AssetMetadata = {
+  latitude: null,
+  longitude: null,
+  camera: null,
+  width: null,
+  height: null,
+  lens: null,
+  aperture: null,
+  exposureSeconds: null,
+  iso: null,
+  focalLength: null,
+  dhash: null,
+};
 
 /**
  * Reads place, camera and the visual fingerprint of each photo in the background, a few at a
@@ -30,6 +51,14 @@ export class MetadataIndexer {
     return this.running;
   }
 
+  private async describe(path: string): Promise<AssetMetadata> {
+    const exif = await readMetadata(path);
+    const visual = await this.fingerprint(path).catch(() => null);
+    // Photos sent through chat apps have no EXIF: use the size of the decoded picture.
+    const size = exif.width === null ? { width: visual?.width ?? null, height: visual?.height ?? null } : {};
+    return { ...exif, ...size, dhash: visual?.dhash ?? null };
+  }
+
   private async loop(): Promise<void> {
     do {
       this.again = false;
@@ -38,10 +67,7 @@ export class MetadataIndexer {
         if (batch.length === 0) break;
         for (const { sha256 } of batch) {
           const path = this.pathOf(sha256);
-          const meta: AssetMetadata = path
-            ? { ...(await readMetadata(path)), dhash: await this.fingerprint(path).catch(() => null) }
-            : { latitude: null, longitude: null, camera: null, width: null, height: null, dhash: null };
-          this.db.saveMetadata(sha256, meta);
+          this.db.saveMetadata(sha256, path ? await this.describe(path) : NOTHING);
         }
         this.onBatch();
         await new Promise((resolve) => setImmediate(resolve));

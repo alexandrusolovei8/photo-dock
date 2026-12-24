@@ -5,7 +5,7 @@ import { join, parse, posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { sanitizeFileName } from '@photodock/shared';
-import type { Album, LibraryItem } from '../../shared-types';
+import type { Album, LibraryItem, LibrarySummary, RescanResult } from '../../shared-types';
 import type { LibraryDatabase, ReviewPatch } from './database';
 import { folderFor, readExifDate, resolveTakenAt } from './dates';
 import { hashFile, HashingStream } from './hash';
@@ -42,6 +42,19 @@ export interface VerifyResult {
   missing: string[];
 }
 
+export interface CheckResult {
+  /** Indexed, and the file is still on disk. */
+  stored: string[];
+  /** Sent to the trash by the user: the phone should not send them again. */
+  trashed: string[];
+}
+
+export interface TrashOutcome {
+  removed: string[];
+  /** Files the system could not move to the trash. They stay in the library. */
+  failed: string[];
+}
+
 const VIDEO_EXTENSIONS = /\.(mp4|mov|m4v|3gp|avi|mkv|webm)$/i;
 
 const exists = (path: string) =>
@@ -70,8 +83,18 @@ export class LibraryStore {
     this.incoming = join(root, '.incoming');
   }
 
-  existing(sha256s: string[]): string[] {
-    return this.db.existing(sha256s);
+  /**
+   * What the phone should do with each photo. A file that was deleted outside the app counts as not
+   * stored, so the phone sends it again.
+   */
+  async check(sha256s: string[]): Promise<CheckResult> {
+    const present = await Promise.all(
+      sha256s.map(async (sha256) => {
+        const row = this.db.get(sha256);
+        return row !== undefined && (await exists(this.absolute(row.relativePath)));
+      }),
+    );
+    return { stored: sha256s.filter((_, i) => present[i]), trashed: this.db.trashed(sha256s) };
   }
 
   async ingest(source: Readable, meta: IngestMeta): Promise<IngestResult> {
@@ -95,7 +118,7 @@ export class LibraryStore {
       // Picking a free name and moving the file must not interleave with another upload,
       // or two files called IMG_0001.jpg could both pick the same name.
       const relativePath = await this.exclusive(async () => {
-        const name = await this.freeName(folder, sanitizeFileName(meta.fileName));
+        const name = await this.freeName(folder, sanitizeFileName(meta.fileName), meta.sha256);
         await rename(tempPath, this.absolute(name));
         return name;
       });
@@ -122,10 +145,14 @@ export class LibraryStore {
         verifiedAt: now,
       });
       if (!inserted) {
-        // The same file arrived twice at the same time: keep the first copy.
-        await rm(finalPath, { force: true });
-        const winner = this.db.get(meta.sha256)!;
-        return { sha256: meta.sha256, status: 'duplicate', relativePath: winner.relativePath };
+        const indexed = this.db.get(meta.sha256);
+        if (indexed && indexed.relativePath !== relativePath && (await exists(this.absolute(indexed.relativePath)))) {
+          // The same file arrived twice at the same time: keep the first copy.
+          await rm(finalPath, { force: true });
+          return { sha256: meta.sha256, status: 'duplicate', relativePath: indexed.relativePath };
+        }
+        // The indexed file was deleted outside the app: this copy replaces it.
+        this.db.relocate(meta.sha256, relativePath, now);
       }
       return { sha256: meta.sha256, status: 'stored', relativePath };
     } finally {
@@ -154,7 +181,7 @@ export class LibraryStore {
     return { verified, missing };
   }
 
-  summary() {
+  summary(): LibrarySummary {
     return { root: this.root, ...this.db.summary() };
   }
 
@@ -170,6 +197,13 @@ export class LibraryStore {
       latitude: row.latitude ?? null,
       longitude: row.longitude ?? null,
       camera: row.camera ?? null,
+      width: row.width ?? null,
+      height: row.height ?? null,
+      lens: row.lens ?? null,
+      aperture: row.aperture ?? null,
+      exposureSeconds: row.exposureSeconds ?? null,
+      iso: row.iso ?? null,
+      focalLength: row.focalLength ?? null,
       decision: row.decision ?? null,
       favorite: row.favorite === 1,
     }));
@@ -221,20 +255,67 @@ export class LibraryStore {
   }
 
   /**
-   * Moves files to the system trash (recoverable) and removes them from the index.
+   * Moves files to the system trash (recoverable) and removes them from the index, remembering
+   * their hashes so the phone does not send them back. One file that cannot be moved (open in
+   * another program, for example) does not stop the rest.
    * `trash` is injected so tests do not touch the real trash.
    */
-  async moveToTrash(sha256s: string[], trash: (path: string) => Promise<void>): Promise<string[]> {
+  async moveToTrash(sha256s: string[], trash: (path: string) => Promise<void>): Promise<TrashOutcome> {
     const removed: string[] = [];
+    const failed: string[] = [];
     for (const sha256 of sha256s) {
       const row = this.db.get(sha256);
       if (!row) continue;
       const path = this.absolute(row.relativePath);
-      if (await exists(path)) await trash(path);
-      this.db.remove(sha256);
+      try {
+        if (await exists(path)) await trash(path);
+      } catch {
+        failed.push(sha256);
+        continue;
+      }
+      this.db.removeAsTrashed(sha256, this.now().getTime());
       removed.push(sha256);
     }
-    return removed;
+    return { removed, failed };
+  }
+
+  /** Lets the phone send trashed photos again. Returns how many were being skipped. */
+  allowTrashedAgain(): number {
+    return this.db.clearTrashed();
+  }
+
+  /** Looks for indexed photos whose file is gone from disk. Changes nothing. */
+  async rescan(): Promise<RescanResult> {
+    const rows = this.db.paths();
+    if (rows.length > 0) await this.requireRoot();
+    const missing: string[] = [];
+    for (const { sha256, relativePath } of rows) {
+      if (!(await exists(this.absolute(relativePath)))) missing.push(sha256);
+    }
+    return { checked: rows.length, missing };
+  }
+
+  /**
+   * Drops photos from the index whose file is gone; any that turned up again are left alone.
+   * No tombstone: the user did not trash them here, so the phone may send them again.
+   */
+  async forgetMissing(sha256s: string[]): Promise<string[]> {
+    await this.requireRoot();
+    const forgotten: string[] = [];
+    for (const sha256 of sha256s) {
+      const row = this.db.get(sha256);
+      if (!row || (await exists(this.absolute(row.relativePath)))) continue;
+      this.db.remove(sha256);
+      forgotten.push(sha256);
+    }
+    return forgotten;
+  }
+
+  /** An unplugged drive makes every photo look deleted. Never clean up the index in that case. */
+  private async requireRoot(): Promise<void> {
+    if (!(await exists(this.root))) {
+      throw new Error(`The library folder is not available: ${this.root}. Reconnect the drive and try again.`);
+    }
   }
 
   /** Absolute path of a stored file, or undefined if it is not in the library. */
@@ -256,7 +337,7 @@ export class LibraryStore {
     return run;
   }
 
-  private async freeName(folder: string, fileName: string): Promise<string> {
+  private async freeName(folder: string, fileName: string, sha256: string): Promise<string> {
     const { name, ext } = parse(fileName);
     for (let i = 0; ; i++) {
       const candidate = posix.join(folder, i === 0 ? fileName : `${name} (${i})${ext}`);
@@ -264,7 +345,8 @@ export class LibraryStore {
         () => true,
         () => false,
       );
-      if (!taken) return candidate;
+      // A path can also belong to another photo whose file is missing.
+      if (!taken && (this.db.ownerOf(candidate) ?? sha256) === sha256) return candidate;
     }
   }
 }

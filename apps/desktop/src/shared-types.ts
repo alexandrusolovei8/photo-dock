@@ -33,6 +33,16 @@ export interface LibraryItem {
   latitude: number | null;
   longitude: number | null;
   camera: string | null;
+  /** Size in pixels as displayed, or `null` when the file does not say. */
+  width: number | null;
+  height: number | null;
+  lens: string | null;
+  /** The f-number: 1.8 for f/1.8. */
+  aperture: number | null;
+  exposureSeconds: number | null;
+  iso: number | null;
+  /** In millimetres. */
+  focalLength: number | null;
   /** What the user decided in Review; `null` means not reviewed yet. */
   decision: 'keep' | 'discard' | null;
   favorite: boolean;
@@ -48,6 +58,20 @@ export interface LibrarySummary {
   root: string;
   count: number;
   totalBytes: number;
+  /** Trashed photos the phone is told not to send again. */
+  trashedCount: number;
+}
+
+export interface TrashResult {
+  trashed: number;
+  /** Files that could not be moved. They stay in the library. */
+  failed: number;
+}
+
+export interface RescanResult {
+  checked: number;
+  /** Photos in the index whose file is gone from disk. */
+  missing: string[];
 }
 
 /** A hand-made collection of photos. Photos are not copied: albums only point at them. */
@@ -60,6 +84,8 @@ export interface Album {
 }
 
 export interface PhotoDockApi {
+  /** Set by the web demo, which has no phone server and no files. */
+  demo?: true;
   getPairing(): Promise<PairingInfo>;
   onDeviceHello(listener: (device: ConnectedDevice) => void): () => void;
   getLibrarySummary(): Promise<LibrarySummary>;
@@ -67,7 +93,13 @@ export interface PhotoDockApi {
   /** Groups of photos that look alike (hashes), newest group first. */
   findSimilar(): Promise<string[][]>;
   /** Moves files to the system trash and removes them from the library. */
-  moveToTrash(sha256s: string[]): Promise<{ trashed: number }>;
+  moveToTrash(sha256s: string[]): Promise<TrashResult>;
+  /** Looks for photos whose file was deleted outside the app. Changes nothing. */
+  rescanLibrary(): Promise<RescanResult>;
+  /** Drops from the library the photos that are really gone from disk. */
+  forgetMissing(sha256s: string[]): Promise<{ forgotten: number }>;
+  /** Lets the phone send trashed photos again. */
+  allowTrashedAgain(): Promise<{ allowed: number }>;
   /** Records review decisions; only the fields given change. */
   setReview(sha256s: string[], patch: ReviewPatch): Promise<void>;
   listAlbums(): Promise<Album[]>;

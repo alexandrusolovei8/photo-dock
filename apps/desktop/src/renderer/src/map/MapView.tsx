@@ -1,8 +1,14 @@
 import { geoMercator, geoPath } from 'd3-geo';
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import type { LibraryItem } from '../../../shared-types';
-import { Viewer } from '../LibraryGrid';
-import { clampView, clusterPoints, fitView, zoomAt, type View } from './geometry';
+import { count } from '../format';
+import { useStable } from '../hooks';
+import { useLibrary } from '../library';
+import { Lightbox } from '../Lightbox';
+import { thumbUrl } from '../media';
+import { PhotoGrid } from '../PhotoGrid';
+import { Empty, View as Page } from '../ui';
+import { clampView, clusterPoints, fitView, zoomAt, type Cluster, type View } from './geometry';
 import { countries } from './world';
 
 // The map is drawn in a fixed 1000×640 space and scaled to the window by the SVG viewBox.
@@ -30,9 +36,8 @@ interface Located {
   y: number;
 }
 
-const thumbUrl = (sha256: string) => `photodock://thumb/${sha256}`;
-
-export function MapView({ items }: { items: LibraryItem[] }) {
+export function MapView() {
+  const { items, bySha, toggleFavorite, status } = useLibrary();
   const located = useMemo<Located[]>(
     () =>
       items.flatMap((item) => {
@@ -43,7 +48,7 @@ export function MapView({ items }: { items: LibraryItem[] }) {
     [items],
   );
   const [view, setView] = useState<View>(() => fitView(located, W, H));
-  const [selected, setSelected] = useState<LibraryItem[] | null>(null);
+  const [selected, setSelected] = useState<string[] | null>(null);
   // The library loads after the map: frame the photos once they arrive.
   const framed = useRef(located.length > 0);
   useEffect(() => {
@@ -52,7 +57,7 @@ export function MapView({ items }: { items: LibraryItem[] }) {
       setView(fitView(located, W, H));
     }
   }, [located]);
-  const [open, setOpen] = useState<LibraryItem | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   // Map units per screen pixel, so bubbles keep the same size however wide the window is.
   const [unit, setUnit] = useState(1);
@@ -84,10 +89,19 @@ export function MapView({ items }: { items: LibraryItem[] }) {
     return { x: p.x, y: p.y };
   };
 
-  const onWheel = (event: WheelEvent<SVGSVGElement>) => {
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    event.preventDefault();
     const { x, y } = toMap(event.clientX, event.clientY);
     setView((v) => zoomAt(v, Math.exp(-event.deltaY * 0.0015), x, y, W, H));
-  };
+  });
+  useEffect(() => {
+    // React's own wheel listener is passive: the page would scroll while the map zooms.
+    const element = svg.current;
+    if (!element) return;
+    const listener = (event: WheelEvent) => onWheel(event);
+    element.addEventListener('wheel', listener, { passive: false });
+    return () => element.removeEventListener('wheel', listener);
+  }, []);
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
     drag.current = { ...toMap(event.clientX, event.clientY), view, moved: false };
     justDragged.current = false;
@@ -110,116 +124,169 @@ export function MapView({ items }: { items: LibraryItem[] }) {
   };
 
   const withoutPlace = items.length - located.length;
+  const here = (selected ?? [])
+    .map((sha256) => bySha.get(sha256))
+    .filter((item): item is LibraryItem => item !== undefined)
+    .sort((a, b) => b.takenAt - a.takenAt);
+  const show = useStable((item: LibraryItem) => setOpen(item.sha256));
+  const favorite = useStable(toggleFavorite);
 
   return (
-    <>
-      <div className="toolbar">
-        <p>
-          <strong>{located.length.toLocaleString()}</strong> photos with a place
-          {withoutPlace > 0 && <span className="muted"> · {withoutPlace.toLocaleString()} without one</span>}
-        </p>
-        <div className="zoom">
-          <button type="button" onClick={() => setView((v) => zoomAt(v, 1.6, W / 2, H / 2, W, H))} aria-label="Zoom in">
-            +
-          </button>
-          <button type="button" onClick={() => setView((v) => zoomAt(v, 1 / 1.6, W / 2, H / 2, W, H))} aria-label="Zoom out">
-            −
-          </button>
-          <button type="button" onClick={() => setView(fitView(located, W, H))}>
-            Fit photos
-          </button>
-        </div>
-      </div>
-
-      <svg
-        ref={svg}
-        className="map"
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label="Map of where your photos were taken"
-        onWheel={onWheel}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerUp}
-      >
-        <defs>
-          <clipPath id="bubble" clipPathUnits="objectBoundingBox">
-            <circle cx="0.5" cy="0.5" r="0.5" />
-          </clipPath>
-        </defs>
-        <rect width={W} height={H} className="sea" />
-        <g transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
-          {countryPaths.map((c) => (
-            <path key={c.key} d={c.d} className="land" vectorEffect="non-scaling-stroke" />
-          ))}
-        </g>
-        {clusters.map((cluster) => {
-          const newest = cluster.items.reduce((a, b) => (b.item.takenAt > a.item.takenAt ? b : a));
-          const r = Math.min(34, 18 + 4 * Math.log2(cluster.items.length)) * unit;
-          const badge = 10 * unit;
-          return (
-            <g
-              key={newest.item.sha256}
-              className="bubble"
-              role="button"
-              aria-label={`${cluster.items.length} ${cluster.items.length === 1 ? 'photo' : 'photos'}`}
-              onClick={() => !justDragged.current && setSelected(cluster.items.map((p) => p.item))}
+    <Page
+      className="map-view"
+      bar={
+        <>
+          <p className="bar-title">
+            <strong>{count(located.length, 'photo')}</strong> with a place
+            {withoutPlace > 0 && <span className="muted"> · {withoutPlace.toLocaleString()} without one</span>}
+          </p>
+          <div className="actions">
+            <button type="button" onClick={() => setView((v) => zoomAt(v, 1.6, W / 2, H / 2, W, H))} aria-label="Zoom in">
+              +
+            </button>
+            <button
+              type="button"
+              onClick={() => setView((v) => zoomAt(v, 1 / 1.6, W / 2, H / 2, W, H))}
+              aria-label="Zoom out"
             >
-              <circle cx={cluster.x} cy={cluster.y} r={r + 2 * unit} className="bubble-ring" />
-              <image
-                href={thumbUrl(newest.item.sha256)}
-                x={cluster.x - r}
-                y={cluster.y - r}
-                width={r * 2}
-                height={r * 2}
-                preserveAspectRatio="xMidYMid slice"
-                clipPath="url(#bubble)"
-              />
-              {cluster.items.length > 1 && (
-                <>
-                  <circle cx={cluster.x + r * 0.75} cy={cluster.y - r * 0.75} r={badge} className="bubble-count" />
-                  <text
-                    x={cluster.x + r * 0.75}
-                    y={cluster.y - r * 0.75 + badge * 0.38}
-                    textAnchor="middle"
-                    className="bubble-text"
-                    fontSize={badge * 1.05}
-                  >
-                    {cluster.items.length > 99 ? '99+' : cluster.items.length}
-                  </text>
-                </>
-              )}
+              −
+            </button>
+            <button type="button" onClick={() => setView(fitView(located, W, H))} disabled={located.length === 0}>
+              Fit photos
+            </button>
+          </div>
+        </>
+      }
+    >
+      <div className={`map-layout${here.length > 0 ? ' with-place' : ''}`}>
+        <div className="map-frame">
+          <svg
+            ref={svg}
+            className="map"
+            viewBox={`0 0 ${W} ${H}`}
+            role="group"
+            aria-label="Map of where your photos were taken"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerLeave={onPointerUp}
+          >
+            <defs>
+              <clipPath id="map-edge">
+                <rect width={W} height={H} />
+              </clipPath>
+              <clipPath id="bubble" clipPathUnits="objectBoundingBox">
+                <circle cx="0.5" cy="0.5" r="0.5" />
+              </clipPath>
+            </defs>
+            <rect width={W} height={H} className="sea" />
+            <g clipPath="url(#map-edge)">
+              <g transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
+                {countryPaths.map((c) => (
+                  <path key={c.key} d={c.d} className="land" vectorEffect="non-scaling-stroke" />
+                ))}
+              </g>
+              {clusters.map((cluster) => (
+                <Bubble
+                  key={newestOf(cluster.items).item.sha256}
+                  cluster={cluster}
+                  unit={unit}
+                  dragged={justDragged}
+                  onOpen={() => setSelected(cluster.items.map((p) => p.item.sha256))}
+                />
+              ))}
             </g>
-          );
-        })}
-      </svg>
+          </svg>
+          {status === 'ready' && located.length === 0 && (
+            <div className="map-empty">
+              <Empty title="No photos with a place">
+                <p className="muted">Photos taken with location turned on in the camera app appear here.</p>
+              </Empty>
+            </div>
+          )}
+        </div>
+
+        {here.length > 0 && (
+          <section className="place" aria-label="Photos at this place">
+            <h2>
+              {count(here.length, 'photo')} here{' '}
+              <button type="button" onClick={() => setSelected(null)}>
+                Close
+              </button>
+            </h2>
+            <PhotoGrid photos={here} onOpen={show} onFavorite={favorite} />
+          </section>
+        )}
+      </div>
       <p className="muted small">
         Map data: Natural Earth. The map is drawn on your computer: your photo locations never leave it.
       </p>
+      {open && <Lightbox photos={here} start={open} onClose={() => setOpen(null)} />}
+    </Page>
+  );
+}
 
-      {selected && (
-        <section className="place" aria-label="Photos at this place">
-          <h2>
-            {selected.length} {selected.length === 1 ? 'photo' : 'photos'} here{' '}
-            <button type="button" onClick={() => setSelected(null)}>
-              Close
-            </button>
-          </h2>
-          <ul className="grid">
-            {[...selected]
-              .sort((a, b) => b.takenAt - a.takenAt)
-              .map((item) => (
-                <li key={item.sha256}>
-                  <button type="button" className="tile" onClick={() => setOpen(item)} title={item.fileName}>
-                    <img src={thumbUrl(item.sha256)} alt={item.fileName} loading="lazy" />
-                  </button>
-                </li>
-              ))}
-          </ul>
-        </section>
+const newestOf = (points: Located[]) => points.reduce((a, b) => (b.item.takenAt > a.item.takenAt ? b : a));
+
+/** One or more photos at a place. Works with the mouse, and with Tab and Enter or Space. */
+function Bubble({
+  cluster,
+  unit,
+  dragged,
+  onOpen,
+}: {
+  cluster: Cluster<Located>;
+  unit: number;
+  dragged: RefObject<boolean>;
+  onOpen: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const newest = newestOf(cluster.items).item;
+  const size = cluster.items.length;
+  const r = Math.min(34, 18 + 4 * Math.log2(size)) * unit;
+  const badge = 10 * unit;
+  return (
+    <g
+      className="bubble"
+      role="button"
+      tabIndex={0}
+      aria-label={size === 1 ? newest.fileName : `${count(size, 'photo')}, the newest is ${newest.fileName}`}
+      onClick={() => !dragged.current && onOpen()}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        onOpen();
+      }}
+    >
+      <circle cx={cluster.x} cy={cluster.y} r={r + 2 * unit} className="bubble-ring" />
+      {failed ? (
+        <circle cx={cluster.x} cy={cluster.y} r={r} className="bubble-missing" />
+      ) : (
+        <image
+          href={thumbUrl(newest.sha256)}
+          x={cluster.x - r}
+          y={cluster.y - r}
+          width={r * 2}
+          height={r * 2}
+          preserveAspectRatio="xMidYMid slice"
+          clipPath="url(#bubble)"
+          onError={() => setFailed(true)}
+        />
       )}
-      {open && <Viewer item={open} onClose={() => setOpen(null)} />}
-    </>
+      {size > 1 && (
+        <>
+          <circle cx={cluster.x + r * 0.75} cy={cluster.y - r * 0.75} r={badge} className="bubble-count" />
+          <text
+            x={cluster.x + r * 0.75}
+            y={cluster.y - r * 0.75 + badge * 0.38}
+            textAnchor="middle"
+            className="bubble-text"
+            fontSize={badge * 1.05}
+          >
+            {size > 99 ? '99+' : size}
+          </text>
+        </>
+      )}
+    </g>
   );
 }

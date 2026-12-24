@@ -1,6 +1,13 @@
 import { Platform } from 'react-native';
 import { File } from 'expo-file-system';
-import { Asset, AssetField, MediaType, Query, requestPermissionsAsync } from 'expo-media-library';
+import {
+  Asset,
+  AssetField,
+  MediaType,
+  Query,
+  presentPermissionsPicker,
+  requestPermissionsAsync,
+} from 'expo-media-library';
 import type { GalleryItem, HashedItem } from './core/importer';
 import type { HashCache } from './hashCache';
 
@@ -15,6 +22,11 @@ export function toMillis(value: number | null | undefined): number | undefined {
 export async function requestGalleryAccess(): Promise<{ granted: boolean; limited: boolean }> {
   const response = await requestPermissionsAsync(false, ['photo', 'video']);
   return { granted: response.granted, limited: response.accessPrivileges === 'limited' };
+}
+
+/** Lets the user change which photos the app may see. Does nothing unless access is limited. */
+export async function chooseVisiblePhotos(): Promise<void> {
+  await presentPermissionsPicker(['photo', 'video']);
 }
 
 export interface GalleryEntry extends GalleryItem {

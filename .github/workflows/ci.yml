@@ -22,6 +22,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build:desktop
+      - run: pnpm build:web-demo
 
   e2e:
     # Starts the real app in a virtual display and drives it like a user, with a simulated phone.

@@ -8,7 +8,7 @@ function fakeDeps(overrides: Partial<ImportDeps> & { computer?: Set<string> } = 
   const computer = overrides.computer ?? new Set<string>();
   const deps: ImportDeps = {
     hash: vi.fn(async (item: GalleryItem) => ({ sha256: shaOf(item.id), size: 10 })),
-    checkStored: vi.fn(async (shas: string[]) => shas.filter((s) => computer.has(s))),
+    checkStored: vi.fn(async (shas: string[]) => ({ stored: shas.filter((s) => computer.has(s)), trashed: [] })),
     upload: vi.fn(async (_item: GalleryItem, h) => {
       const had = computer.has(h.sha256);
       computer.add(h.sha256);
@@ -36,6 +36,17 @@ describe('runImport', () => {
     const again = await runImport(items, deps);
     expect(again.sent).toBe(0);
     expect(again.onComputer.size).toBe(5);
+  });
+
+  it('does not send photos trashed on the computer, nor offers to delete them from the phone', async () => {
+    const { deps } = fakeDeps({ checkStored: vi.fn(async () => ({ stored: [shaOf('a')], trashed: [shaOf('b')] })) });
+    const onProgress = vi.fn();
+    const report = await runImport(items, deps, { onProgress });
+    expect(report.skippedTrashed).toBe(1);
+    expect(report.sent).toBe(3);
+    expect(report.onComputer.has('b')).toBe(false);
+    expect(report.bytesOnComputer).toBe(40);
+    expect(onProgress).toHaveBeenLastCalledWith(expect.objectContaining({ total: 5, done: 5 }));
   });
 
   it('keeps going when one file fails and reports it', async () => {

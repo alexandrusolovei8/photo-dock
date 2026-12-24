@@ -1,20 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { LibraryItem } from '../../shared-types';
 import { groupByMonth } from './grouping';
+import { makeItem } from './testing';
 
-const item = (id: string, date: Date): LibraryItem => ({
-  sha256: id.repeat(64),
-  relativePath: `x/${id}.jpg`,
-  fileName: `${id}.jpg`,
-  takenAt: date.getTime(),
-  size: 1,
-  kind: 'photo',
-  latitude: null,
-  longitude: null,
-  camera: null,
-  decision: null,
-  favorite: false,
-});
+const item = (id: string, date: Date) => makeItem(id, { takenAt: date.getTime() });
 
 describe('groupByMonth', () => {
   it('groups consecutive items by month and keeps the order', () => {

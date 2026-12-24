@@ -15,6 +15,9 @@ const api: PhotoDockApi = {
   listLibrary: () => ipcRenderer.invoke('library:list'),
   findSimilar: () => ipcRenderer.invoke('library:similar'),
   moveToTrash: (sha256s) => ipcRenderer.invoke('library:trash', sha256s),
+  rescanLibrary: () => ipcRenderer.invoke('library:rescan'),
+  forgetMissing: (sha256s) => ipcRenderer.invoke('library:forget-missing', sha256s),
+  allowTrashedAgain: () => ipcRenderer.invoke('library:allow-trashed'),
   setReview: async (sha256s, patch) => {
     await ipcRenderer.invoke('library:review', sha256s, patch);
   },

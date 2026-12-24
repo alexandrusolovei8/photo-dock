@@ -10,6 +10,7 @@
     "dev:desktop": "pnpm --filter @photodock/desktop dev",
     "dev:mobile": "pnpm --filter @photodock/mobile start",
     "build:desktop": "pnpm --filter @photodock/desktop build",
+    "build:web-demo": "pnpm --filter @photodock/desktop build:web-demo",
     "package:desktop": "pnpm --filter @photodock/desktop package",
     "e2e": "pnpm --filter @photodock/desktop e2e",
     "test": "pnpm -r --if-present test",

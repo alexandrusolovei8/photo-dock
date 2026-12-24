@@ -59,8 +59,12 @@ async function postJson<T extends { ok: true }>(
   return body;
 }
 
-export async function checkStored(pairing: PairingPayload, sha256s: string[]): Promise<string[]> {
-  return (await postJson<CheckResponse>(pairing, API_ROUTES.check, { sha256s })).stored;
+export async function checkStored(
+  pairing: PairingPayload,
+  sha256s: string[],
+): Promise<{ stored: string[]; trashed: string[] }> {
+  const { stored, trashed = [] } = await postJson<CheckResponse>(pairing, API_ROUTES.check, { sha256s });
+  return { stored, trashed };
 }
 
 export async function verifyOnComputer(pairing: PairingPayload, sha256s: string[]): Promise<string[]> {
